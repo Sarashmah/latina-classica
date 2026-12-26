@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LATĪNA CLASSICA — 古典拉丁语学习工作室</title>
+  <meta name="description" content="系统完整的古典拉丁语语法、快速词形还原词典与经典拉丁原著逐句对照阅读器（完整长元音标注，纯正古典拼写无 j）。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <!-- Top Classical Navigation Header -->
+  <header class="site-header" id="siteHeader">
+    <div class="header-inner">
+      <a href="#home" class="brand" data-nav="home" aria-label="返回首页">
+        <span class="brand-emblem" aria-hidden="true">SPQR</span>
+        <span class="brand-text">
+          <span class="brand-title">LATĪNA CLASSICA</span>
+          <span class="brand-sub">古典拉丁语研习工坊 · ĀĒĪŌŪ · 无 J 正字</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-link active" data-nav="home">
+          <span class="nav-latin">Prōlogus</span>
+          <span class="nav-zh">首页</span>
+        </button>
+        <button class="nav-link" data-nav="grammar">
+          <span class="nav-latin">Grammatica</span>
+          <span class="nav-zh">系统语法</span>
+        </button>
+        <button class="nav-link" data-nav="dictionary">
+          <span class="nav-latin">Lexicon</span>
+          <span class="nav-zh">快速词典</span>
+        </button>
+        <button class="nav-link" data-nav="classics">
+          <span class="nav-latin">Auctōrēs</span>
+          <span class="nav-zh">经典原著</span>
+        </button>
+        <button class="nav-link" data-nav="notebook">
+          <span class="nav-latin">Libellus</span>
+          <span class="nav-zh">生词本 <span class="nav-badge" id="vocabCountBadge">0</span></span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button class="quick-search-trigger" id="openQuickSearch" title="全局快查 (Ctrl+K 或 /)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>快查词典 / 语法</span>
+          <kbd>/</kbd>
+        </button>
+        <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="打开菜单">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Views -->
+  <main class="app-main" id="appMain">
+    <!-- ==================== VIEW 1: HOME ==================== -->
+    <section class="view active" id="view-home" data-view="home">
+      <div class="hero-band">
+        <div class="hero-inner">
+          <div class="hero-kicker">
+            <span class="pill-classical">RESTITŪTA · 古典标准正字法</span>
+            <span class="pill-subtle">完整长元音标注（ā ē ī ō ū ȳ）· 严格无 j</span>
+          </div>
+          <h1 class="hero-title">
+            <span class="hero-latin">Lingua Latīna Classica</span>
+            <span class="hero-zh">古典拉丁语系统学习与原著研读平台</span>
+          </h1>
+          <p class="hero-desc">
+            严格遵循古典拉丁语（黄金时代至白银时代）正字与音长规范：全面标注自然长元音，以辅音化 <code>i</code> 取代后世字母 <code>j</code>。集<strong>系统语法体系</strong>、<strong>智能词形还原词典</strong>与<strong>经典名著逐句对照阅读</strong>于一体。
+          </p>
+
+          <!-- Instant Hero Dictionary Search -->
+          <div class="hero-search-box">
+            <div class="hero-search-input-wrap">
+              <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" id="heroSearchInput" class="hero-search-input" placeholder="输入拉丁语原形、屈折变体（如 vīcī / bellōrum / canō）或中文释义…" autocomplete="off" />
+              <button class="btn btn-primary" id="heroSearchBtn">查词</button>
+            </div>
+            <div class="hero-search-hints">
+              <span>试试检索：</span>
+              <button class="hint-chip" data-quick-word="amō">amō</button>
+              <button class="hint-chip" data-quick-word="Iūlius">Iūlius (无 j)</button>
+              <button class="hint-chip" data-quick-word="bellōrum">bellōrum (自动还原)</button>
+              <button class="hint-chip" data-quick-word="dīxit">dīxit (动词解析)</button>
+              <button class="hint-chip" data-quick-word="时间">中文：时间</button>
+              <button class="hint-chip" data-quick-word="自由">中文：自由</button>
+            </div>
+            <div class="hero-quick-results" id="heroQuickResults" hidden></div>
+          </div>
+
+          <!-- Core Pillars Cards -->
+          <div class="pillars-grid">
+            <article class="pillar-card" data-nav="grammar">
+              <div class="pillar-roman">I</div>
+              <div class="pillar-body">
+                <h3>系统语法与双读音教学 <span class="latin-tag">Grammatica</span></h3>
+                <p>七大核心篇章：古典复原发音 vs. 教会拉丁语读音对比教学、五大名词变格与格句法、形容词与比较级、代词数词、四大动词变位、高级从句、古典韵律，附实时词形与读音实验台。</p>
+                <div class="pillar-meta" id="homeGrammarMeta">7 大章节 · 古典/教会双音标对比 · 交互自测</div>
+              </div>
+              <span class="pillar-arrow">进入学习 →</span>
+            </article>
+
+            <article class="pillar-card" data-nav="dictionary">
+              <div class="pillar-roman">II</div>
+              <div class="pillar-body">
+                <h3>词典 · 希腊词源与衍生词 <span class="latin-tag">Lexicon</span></h3>
+                <p>毫秒级双向检索：自动词形还原、古典/教会双音标对照，新增<strong>古希腊语词源（借词与印欧同源）</strong>及<strong>英语/罗曼语/拉丁同族衍生词</strong>，支持直接搜英语衍生词与希腊词根反查！</p>
+                <div class="pillar-meta" id="homeDictMeta">正在加载词库…</div>
+              </div>
+              <span class="pillar-arrow">打开词典 →</span>
+            </article>
+
+            <article class="pillar-card" data-nav="classics">
+              <div class="pillar-roman">III</div>
+              <div class="pillar-body">
+                <h3>跨时代原著句句对照 <span class="latin-tag">Auctōrēs</span></h3>
+                <p>横跨千年拉丁文献：10 部<strong>古典罗马名著</strong>（全长元音无 j），以及保留历史原文并注明时期的<strong>武加大圣经</strong>、<strong>中世纪诗歌</strong>与<strong>拉丁圣颂</strong>（含弥撒常规五部曲《羔羊经》等）。</p>
+                <div class="pillar-meta" id="homeClassicsMeta">22 部传世文献 · 时期分明 · 逐句对照</div>
+              </div>
+              <span class="pillar-arrow">开始精读 →</span>
+            </article>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daily Classical Sentence & Orthography Manifesto -->
+      <div class="home-lower">
+        <div class="sententia-card" id="dailySententiaCard">
+          <div class="sententia-header">
+            <span class="sententia-label">SENTENTIA DIĒĪ · 每日古典名句（点击任意拉丁词即可查词）</span>
+            <button class="btn btn-ghost btn-sm" id="nextSententiaBtn">换一句 ↻</button>
+          </div>
+          <blockquote class="sententia-latin" id="sententiaLatin"></blockquote>
+          <p class="sententia-ipa" id="sententiaIpa"></p>
+          <p class="sententia-zh" id="sententiaZh"></p>
+          <div class="sententia-footer">
+            <span class="sententia-source" id="sententiaSource"></span>
+            <button class="btn btn-outline btn-sm" id="sententiaJumpBtn">在原著中阅读上下文 →</button>
+          </div>
+        </div>
+
+        <div class="classical-standard-card">
+          <h3>古典正字与标注原则 <span class="latin-tag">Norma Classica</span></h3>
+          <div class="standard-grid">
+            <div class="standard-item">
+              <div class="standard-glyph">Ā Ē Ī Ō Ū Ȳ</div>
+              <div>
+                <strong>自然长元音全标注</strong>
+                <p>长短元音在古典拉丁语中具有辨义与辨格功能，例如 <em>rosa</em>（主格，玫瑰）与 <em>rosā</em>（夺格，以玫瑰）；<em>venit</em>（现在时，来）与 <em>vēnit</em>（完成时，来了）；<em>mālum</em>（苹果）与 <em>malum</em>（恶）。</p>
+              </div>
+            </div>
+            <div class="standard-item">
+              <div class="standard-glyph">I ≠ J</div>
+              <div>
+                <strong>纯正古典无 J 拼写</strong>
+                <p>字母 <code>J</code> 诞生于文艺复兴后期（16 世纪）。古典罗马时代无论元音 /i/ 还是辅音 /j/ 均写作 <code>I / i</code>：如 <em>Iūlius</em>、<em>Iuppiter</em>、<em>iam</em>、<em>iūs</em>、<em>cuius</em>、<em>maior</em>、<em>coniūrātiō</em>。</p>
+              </div>
+            </div>
+            <div class="standard-item">
+              <div class="standard-glyph">C /k/ · V /w/</div>
+              <div>
+                <strong>古典复原发音 (Restitūta)</strong>
+                <p>词典内置古典拉丁语 IPA 自动转写：<code>c</code> 恒读 /k/（<em>Cicerō</em> /ˈki.ke.roː/，<em>Caesar</em> /ˈkae̯.sar/），<code>g</code> 恒读 /ɡ/，<code>v</code> 读半元音 /w/（<em>vēnī, vīdī, vīcī</em>）。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: GRAMMAR ==================== -->
+    <section class="view" id="view-grammar" data-view="grammar">
+      <div class="grammar-layout">
+        <!-- Sidebar TOC -->
+        <aside class="grammar-sidebar" id="grammarSidebar">
+          <div class="sidebar-header">
+            <h2>系统语法纲要</h2>
+            <p class="sidebar-sub">Grammatica Latīna Classica</p>
+            <div class="grammar-progress">
+              <div class="progress-label">
+                <span>学习进度</span>
+                <span id="grammarProgressText">0 / 0</span>
+              </div>
+              <div class="progress-bar"><div class="progress-fill" id="grammarProgressFill"></div></div>
+            </div>
+          </div>
+
+          <div class="grammar-mode-tabs">
+            <button class="seg-btn active" data-grammar-tab="lessons">语法章节</button>
+            <button class="seg-btn" data-grammar-tab="lab">变格变位台</button>
+            <button class="seg-btn" data-grammar-tab="quiz">互动自测</button>
+          </div>
+
+          <nav class="grammar-toc" id="grammarToc" aria-label="语法章节目录"></nav>
+        </aside>
+
+        <!-- Main Grammar Content -->
+        <div class="grammar-content" id="grammarContentArea">
+          <!-- Mode A: Lessons -->
+          <div class="grammar-panel active" id="grammarPanelLessons">
+            <div class="grammar-toolbar">
+              <div class="breadcrumb" id="grammarBreadcrumb">语法体系</div>
+              <div class="toolbar-actions">
+                <label class="toggle-chip" title="用红褐色高亮标出词尾变化部分">
+                  <input type="checkbox" id="toggleHighlightEndings" checked />
+                  <span>高亮词尾</span>
+                </label>
+                <label class="toggle-chip" title="显示或隐藏长元音以供默写练习">
+                  <input type="checkbox" id="toggleGrammarMacrons" checked />
+                  <span>长元音</span>
+                </label>
+                <button class="btn btn-outline btn-sm" id="markLessonDoneBtn">标记本节已掌握</button>
+              </div>
+            </div>
+            <article class="lesson-article" id="lessonArticle"></article>
+            <div class="lesson-pager" id="lessonPager"></div>
+          </div>
+
+          <!-- Mode B: Interactive Inflection Lab -->
+          <div class="grammar-panel" id="grammarPanelLab">
+            <div class="lab-header">
+              <h2>词形变化实验台 <span class="latin-tag">Tabula Īnflexiōnis</span></h2>
+              <p>选择词库中任意名词、形容词或动词（含全部规则变格、变位及常见不规则动词），即时生成完整古典变格/变位范式表。</p>
+            </div>
+            <div class="lab-controls">
+              <div class="lab-type-tabs">
+                <button class="seg-btn active" data-lab-kind="noun">名词变格 (I–V)</button>
+                <button class="seg-btn" data-lab-kind="adj">形容词与比较级</button>
+                <button class="seg-btn" data-lab-kind="verb">动词变位 (I–IV / 不规则)</button>
+                <button class="seg-btn" data-lab-kind="ending">词尾反查器</button>
+                <button class="seg-btn" data-lab-kind="pron">古典 vs. 教会读音台</button>
+              </div>
+              <div class="lab-selector-row" id="labSelectorRow"></div>
+            </div>
+            <div class="lab-output" id="labOutput"></div>
+          </div>
+
+          <!-- Mode C: Interactive Grammar Quiz -->
+          <div class="grammar-panel" id="grammarPanelQuiz">
+            <div class="quiz-header">
+              <h2>古典语法互动自测 <span class="latin-tag">Exercitātiō</span></h2>
+              <p>涵盖语音长短音、名词变格、动词时态语态与经典从句识别，即时解析错题。</p>
+              <div class="quiz-filters" id="quizFilters"></div>
+            </div>
+            <div class="quiz-stage" id="quizStage"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: DICTIONARY ==================== -->
+    <section class="view" id="view-dictionary" data-view="dictionary">
+      <div class="dict-container">
+        <div class="dict-hero">
+          <div class="dict-title-row">
+            <div>
+              <h2>古典拉丁语词典 <span class="latin-tag">Lexicon Classicum</span></h2>
+              <p>支持拉丁原形、屈折变体（自动词形还原）、忽略长音检索、误输 <code>j</code> 自动映射古典 <code>i</code> 以及中文反向查词。</p>
+            </div>
+            <div class="dict-stats" id="dictStatsPill"></div>
+          </div>
+
+          <div class="dict-search-bar">
+            <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" id="dictSearchInput" placeholder="输入拉丁原形/变体（如 bellōrum）、英语衍生词（如 justice / philosophy）、希腊词根或中文…" autocomplete="off" />
+            <button class="clear-btn" id="dictClearBtn" hidden aria-label="清空搜索">✕</button>
+          </div>
+
+          <div class="dict-controls-row">
+            <div class="pos-filters" id="dictPosFilters">
+              <button class="filter-chip active" data-pos="all">全部词性</button>
+              <button class="filter-chip" data-pos="n.">名词</button>
+              <button class="filter-chip" data-pos="v.">动词</button>
+              <button class="filter-chip" data-pos="adj.">形容词</button>
+              <button class="filter-chip" data-pos="pron.">代词</button>
+              <button class="filter-chip" data-pos="adv.">副词</button>
+              <button class="filter-chip" data-pos="prep.">介词</button>
+              <button class="filter-chip" data-pos="conj.">连词</button>
+              <button class="filter-chip" data-pos="num.">数词</button>
+              <button class="filter-chip" data-pos="interj.">感叹词</button>
+              <span class="filter-divider"></span>
+              <button class="filter-chip filter-chip-greek" id="dictFilterGreek">含希腊词源 (Ετυμ.)</button>
+              <button class="filter-chip filter-chip-deriv" id="dictFilterDeriv">含衍生词 (Dērīv.)</button>
+            </div>
+            <div class="alpha-bar" id="dictAlphaBar" aria-label="古典拉丁字母索引"></div>
+          </div>
+        </div>
+
+        <!-- Morphological Analysis Banner (shown when input is an inflected form) -->
+        <div class="morph-banner" id="dictMorphBanner" hidden></div>
+
+        <div class="dict-split">
+          <div class="dict-list-col">
+            <div class="dict-list-header">
+              <span id="dictResultCount">显示全部词条</span>
+              <span class="dict-hint-small">点击词条查看完整变格/变位与原著例句</span>
+            </div>
+            <div class="dict-results-list" id="dictResultsList"></div>
+          </div>
+
+          <div class="dict-detail-col" id="dictDetailPanel">
+            <div class="dict-empty-detail">
+              <div class="empty-roman">LEXICON</div>
+              <p>在左侧选择任意词条，查看完整主要变化形式（Principal Parts）、古典复原音标 IPA、自动生成的完整变格/变位表，以及在古典原著中的真实用例。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: CLASSICS READER ==================== -->
+    <section class="view" id="view-classics" data-view="classics">
+      <div class="classics-container">
+        <!-- Work Selector Shelf -->
+        <div class="works-shelf-header">
+          <div>
+            <h2>拉丁传世文献精读 · 句句对应 <span class="latin-tag">Auctōrēs et Textūs</span></h2>
+            <p>古典名著严格遵循古典正字（全长元音、无 j）；武加大圣经、中世纪诗歌与拉丁圣颂<strong>忠实保留历史原文、注明所属时代</strong>，不强行古典化。点击任意单词即点即查！</p>
+          </div>
+          <div class="era-filter-bar" id="eraFilterBar">
+            <button class="era-tab active" data-era="all">全部时期</button>
+            <button class="era-tab era-classical" data-era="classical">古典时期（前1世纪–1世纪）</button>
+            <button class="era-tab era-bible" data-era="bible">圣经 · 武加大（4世纪末）</button>
+            <button class="era-tab era-medieval" data-era="medieval">中世纪诗歌（12–13世纪）</button>
+            <button class="era-tab era-hymn" data-era="hymn">拉丁圣颂（4–13世纪）</button>
+          </div>
+        </div>
+
+        <div class="works-shelf" id="worksShelf"></div>
+
+        <!-- Active Work Reader Workspace -->
+        <div class="reader-shell" id="readerShell">
+          <div class="reader-header" id="readerHeader"></div>
+
+          <!-- Sticky Reader Control Bar -->
+          <div class="reader-toolbar">
+            <div class="reader-toolbar-group">
+              <span class="toolbar-label">排版：</span>
+              <button class="seg-btn active" data-layout="parallel" id="layoutParallelBtn">左右逐句对照</button>
+              <button class="seg-btn" data-layout="interlinear" id="layoutInterlinearBtn">上下逐句穿插</button>
+            </div>
+
+            <div class="reader-toolbar-group">
+              <label class="toggle-chip" id="readerMacronsToggleWrap">
+                <input type="checkbox" id="readerToggleMacrons" checked />
+                <span>显示古典长元音</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="readerToggleNotes" checked />
+                <span>逐句语法解析</span>
+              </label>
+              <label class="toggle-chip" id="readerScansionToggleWrap">
+                <input type="checkbox" id="readerToggleScansion" />
+                <span>韵律扫描</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="readerToggleBlurZh" />
+                <span>译文自测遮罩</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="reader-body">
+            <div class="reader-sentences" id="readerSentences"></div>
+
+            <!-- Docked Word Lookup Inspector (Desktop right rail / Mobile bottom sheet) -->
+            <aside class="word-inspector" id="wordInspector">
+              <div class="inspector-header">
+                <h3>即点即查 · 词形解析</h3>
+                <button class="icon-close-btn" id="closeInspectorBtn" aria-label="关闭面板">✕</button>
+              </div>
+              <div class="inspector-body" id="inspectorBody">
+                <div class="inspector-placeholder">
+                  <div class="placeholder-glyph">Verbum</div>
+                  <p>点击左侧原著中的任意拉丁单词，此处将立即展示：</p>
+                  <ul>
+                    <li>该词在句中的<strong>语法形态分析</strong></li>
+                    <li>词典原形、长元音与<strong>古典 IPA 读音</strong></li>
+                    <li>精准中文释义与完整变格/变位入口</li>
+                    <li>一键收藏至个人<strong>生词本</strong></li>
+                  </ul>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: VOCAB NOTEBOOK ==================== -->
+    <section class="view" id="view-notebook" data-view="notebook">
+      <div class="notebook-container">
+        <div class="notebook-header">
+          <div>
+            <h2>我的古典生词本 <span class="latin-tag">Libellus Vocābulōrum</span></h2>
+            <p>收藏你在词典与原著精读中标记的拉丁词汇，支持翻卡背诵测试与进度本地保存。</p>
+          </div>
+          <div class="notebook-actions">
+            <button class="btn btn-primary" id="startFlashcardsBtn">开始闪卡复习</button>
+            <button class="btn btn-outline" id="seedStarterVocabBtn">载入核心高频词 (12词)</button>
+            <button class="btn btn-ghost" id="clearVocabBtn">清空</button>
+          </div>
+        </div>
+
+        <div class="flashcard-stage" id="flashcardStage" hidden></div>
+        <div class="notebook-grid" id="notebookGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Global Quick-Search Modal (Ctrl+K or /) -->
+  <div class="modal-backdrop" id="quickSearchModal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="quickModalTitle">
+      <div class="modal-search-row">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="text" id="modalSearchInput" placeholder="随时快查拉丁词、屈折形式、中文释义或语法章节…" autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div class="modal-results" id="modalSearchResults"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>LATĪNA CLASSICA</strong> · 古典拉丁语学习辅助网站
+        <span class="footer-sep">|</span>
+        严格遵循古典复原正字：标注自然长元音（ā ē ī ō ū ȳ），无字母 j
+      </div>
+      <div class="footer-note">快捷键：按 <kbd>/</kbd> 或 <kbd>Ctrl+K</kbd> 随时唤起全局快查 · 纯本地零延迟运行</div>
+    </div>
+  </footer>
+
+  <!-- Data & Application Scripts (Classic script loading for universal file:// & http:// compatibility) -->
+  <script src="js/morphology.js"></script>
+  <script src="data/grammar.js"></script>
+  <script src="data/dictionary.js"></script>
+  <script src="data/dictionary-ext.js"></script>
+  <script src="data/dictionary-classical-ext.js"></script>
+  <script src="data/dictionary-liturgy.js"></script>
+  <script src="data/etymology.js"></script>
+  <script src="data/texts-classical-ext.js"></script>
+  <script src="data/texts-bible.js"></script>
+  <script src="data/texts-medieval.js"></script>
+  <script src="data/texts-hymns.js"></script>
+  <script src="data/texts-liturgy.js"></script>
+  <script src="data/texts-liturgy-2.js"></script>
+  <script src="data/ext-aeneid.js"></script>
+  <script src="data/ext-cicero.js"></script>
+  <script src="data/ext-caesar.js"></script>
+  <script src="data/ext-ovid-livy.js"></script>
+  <script src="data/classics.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

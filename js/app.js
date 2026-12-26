@@ -1,0 +1,1861 @@
+/* ==========================================================================
+   LATĪNA CLASSICA — Interactive Application Controller
+   ========================================================================== */
+
+(function () {
+  'use strict';
+
+  const Morph = window.LatinMorph;
+  const GRAMMAR = window.LATIN_GRAMMAR || [];
+  const QUIZ_BANK = window.GRAMMAR_QUIZ_BANK || [];
+  const DICT = window.LATIN_DICTIONARY || [];
+  const WORKS = window.CLASSICAL_WORKS || [];
+
+  const dictMap = new Map(DICT.map((e) => [e.id, e]));
+  const morphIndex = Morph.buildMorphIndex(DICT);
+
+  // Flatten grammar lessons for linear navigation & lookup
+  const allLessons = [];
+  const lessonMap = new Map();
+  GRAMMAR.forEach((ch) => {
+    ch.lessons.forEach((les) => {
+      const enriched = Object.assign({}, les, { chapterId: ch.id, chapterRoman: ch.roman, chapterTitle: ch.title });
+      allLessons.push(enriched);
+      lessonMap.set(les.id, enriched);
+    });
+  });
+
+  // Pre-build citation map: entryId -> Array<{ workId, workTitle, author, num, latin, zh }>
+  const citationMap = new Map();
+  function buildCitations() {
+    for (const work of WORKS) {
+      for (const sent of work.sentences) {
+        const seenInSent = new Set();
+        const tokens = sent.latin.split(/[^A-Za-zāēīōūȳĀĒĪŌŪȲ]+/).filter(Boolean);
+        for (const tok of tokens) {
+          const analysis = Morph.analyzeWord(tok, morphIndex, dictMap);
+          for (const m of analysis.matches) {
+            const eid = m.entry.id;
+            if (seenInSent.has(eid)) continue;
+            seenInSent.add(eid);
+            let list = citationMap.get(eid);
+            if (!list) {
+              list = [];
+              citationMap.set(eid, list);
+            }
+            if (list.length < 4) {
+              list.push({
+                workId: work.id,
+                workTitle: work.title,
+                workTitleZh: work.titleZh,
+                author: work.author,
+                num: sent.num,
+                latin: sent.latin.replace(/\n/g, ' / '),
+                zh: sent.zh.replace(/\n/g, ' ')
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+  buildCitations();
+
+  // Persistent storage helpers
+  const LS_VOCAB = 'latina_classica_vocab_v1';
+  const LS_DONE_LESSONS = 'latina_classica_lessons_done_v1';
+
+  function loadSet(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+  function saveSet(key, set) {
+    try {
+      localStorage.setItem(key, JSON.stringify(Array.from(set)));
+    } catch (_) {}
+  }
+
+  // Application state
+  const state = {
+    view: 'home',
+    sententiaIdx: 0,
+
+    // Grammar state
+    grammarTab: 'lessons',
+    activeLessonId: allLessons[0] ? allLessons[0].id : '',
+    doneLessons: loadSet(LS_DONE_LESSONS),
+    highlightEndings: true,
+    grammarMacrons: true,
+
+    // Lab state
+    labKind: 'noun',
+    labSelectedId: '',
+    labVerbVoice: 'active',
+    labVerbMood: 'indicative',
+
+    // Quiz state
+    quizCategory: '全部',
+    quizQuestions: [],
+    quizIdx: 0,
+    quizScore: 0,
+    quizAnswered: false,
+
+    // Dictionary state
+    dictQuery: '',
+    dictPos: 'all',
+    dictLetter: 'all',
+    dictFilterGreek: false,
+    dictFilterDeriv: false,
+    dictActiveId: DICT[0] ? DICT[0].id : '',
+    dictVerbTab: 'indAct',
+
+    // Classics Reader state
+    activeEra: 'all',
+    activeWorkId: WORKS[0] ? WORKS[0].id : '',
+    readerLayout: 'parallel',
+    readerMacrons: true,
+    readerNotes: true,
+    readerScansion: false,
+    readerBlurZh: false,
+    focusedSentenceNum: null,
+
+    // Vocab notebook
+    vocab: loadSet(LS_VOCAB),
+    flashcardActive: false,
+    flashcardList: [],
+    flashcardIdx: 0,
+    flashcardFlipped: false
+  };
+
+  // Curated Daily Classical Sentences drawn from the 8 works
+  const DAILY_SENTENTIAE = [
+    { workId: 'vergil-aeneid', num: '29–33', latin: 'Tantae mōlis erat Rōmānam condere gentem.', zh: '缔造罗马民族，竟是如此沉重艰巨之伟业！', source: 'Pūblius Vergilius Marō, Aenēis I.33' },
+    { workId: 'horace-carpe-diem', num: '7b–8', latin: 'Dum loquimur, fūgerit invida aetās: carpe diem, quam minimum crēdula posterō.', zh: '就在我们交谈之间，善妒的时光便已悄然飞逝：采撷今日吧，对明天切莫轻信半分！', source: 'Quīntus Horātius Flaccus, Carmina I.11' },
+    { workId: 'catullus-carmina', num: 'V.1–3', latin: 'Vīvāmus, mea Lesbia, atque amēmus, rūmōrēsque senum sevēriōrum omnēs ūnīus aestimēmus assis!', zh: '让我们活个痛快，我的莱斯比亚，让我们尽情相爱吧！至于刻板老朽的一切闲言碎语，只管看得一文不值！', source: 'Gāius Valerius Catullus, Carmen V.1–3' },
+    { workId: 'seneca-epistula1', num: '2.4', latin: 'Dum differtur vīta trānscurrit.', zh: '就在一再拖延之中，生命飞驰而过。', source: 'Lūcius Annaeus Seneca, Epistula I.2' },
+    { workId: 'cicero-catilina', num: '1.1', latin: 'Quō usque tandem abūtēre, Catilīna, patientiā nostrā?', zh: '喀提林啊，你究竟还要滥用我们的忍耐到何时？', source: 'Mārcus Tullius Cicerō, In Catilīnam I.1' },
+    { workId: 'caesar-bg', num: '1.1', latin: 'Gallia est omnis dīvīsa in partēs trēs.', zh: '整个高卢分为三个部分。', source: 'Gāius Iūlius Caesar, Dē Bellō Gallicō I.1' },
+    { workId: 'catullus-carmina', num: 'LXXXV.1–2', latin: 'Ōdī et amō. Quārē id faciam, fortasse requīris. Nesciō, sed fierī sentiō et excrucior.', zh: '我恨，同时我爱。你或许要问我为何如此。我不知道，可我感到它正在发生，我正备受煎熬。', source: 'Gāius Valerius Catullus, Carmen LXXXV' },
+    { workId: 'ovid-metamorphoses', num: '1–4', latin: 'In nova fert animus mūtātās dīcere fōrmās corpora.', zh: '我心驱使我去咏唱化作新躯体的流变形貌。', source: 'Pūblius Ovidius Nāsō, Metamorphōsēs I.1–2' }
+  ];
+
+  // Utility helpers
+  const $ = (sel, ctx) => (ctx || document).querySelector(sel);
+  const $$ = (sel, ctx) => Array.from((ctx || document).querySelectorAll(sel));
+
+  function escHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function formatDisplayLatin(text, showMacrons) {
+    return showMacrons ? text : Morph.stripMacrons(text);
+  }
+
+  function tokenizeLatinHtml(text, showMacrons) {
+    const parts = text.split(/([A-Za-zāēīōūȳĀĒĪŌŪȲ]+)/);
+    return parts.map((p) => {
+      if (/^[A-Za-zāēīōūȳĀĒĪŌŪȲ]+$/.test(p)) {
+        const display = formatDisplayLatin(p, showMacrons);
+        return `<span class="lat-word" data-word="${escHtml(p)}">${escHtml(display)}</span>`;
+      }
+      return escHtml(p).replace(/\n/g, '<br/>');
+    }).join('');
+  }
+
+  /* ========================================================================
+     NAVIGATION
+     ======================================================================== */
+  function navigateTo(view, opts) {
+    state.view = view;
+    $$('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === view));
+    $$('.nav-link').forEach((btn) => btn.classList.toggle('active', btn.dataset.nav === view));
+    const nav = $('.main-nav');
+    if (nav) nav.classList.remove('open');
+
+    if (view === 'grammar') {
+      if (opts && opts.lessonId && lessonMap.has(opts.lessonId)) {
+        state.grammarTab = 'lessons';
+        state.activeLessonId = opts.lessonId;
+      }
+      renderGrammarView();
+    } else if (view === 'dictionary') {
+      if (opts && opts.entryId && dictMap.has(opts.entryId)) {
+        state.dictActiveId = opts.entryId;
+        state.dictVerbTab = 'indAct';
+      }
+      if (opts && typeof opts.query === 'string') {
+        state.dictQuery = opts.query;
+        const inp = $('#dictSearchInput');
+        if (inp) inp.value = opts.query;
+      }
+      renderDictionaryView();
+    } else if (view === 'classics') {
+      if (opts && opts.workId) {
+        state.activeWorkId = opts.workId;
+        const targetW = WORKS.find((w) => w.id === opts.workId);
+        if (targetW && state.activeEra !== 'all' && state.activeEra !== targetW.era) {
+          state.activeEra = 'all';
+        }
+      }
+      state.focusedSentenceNum = (opts && opts.sentenceNum) || null;
+      renderClassicsView();
+      if (state.focusedSentenceNum) {
+        setTimeout(() => {
+          const target = $(`.sentence-pair[data-num="${CSS.escape(state.focusedSentenceNum)}"]`);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 80);
+      }
+    } else if (view === 'notebook') {
+      renderNotebookView();
+    }
+
+    if (!opts || !opts.keepScroll) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function updateVocabBadge() {
+    const b = $('#vocabCountBadge');
+    if (b) b.textContent = String(state.vocab.size);
+  }
+
+  function toggleVocab(entryId) {
+    const entry = dictMap.get(entryId);
+    if (!entry) return;
+    if (state.vocab.has(entryId)) {
+      state.vocab.delete(entryId);
+      showToast(`已从生词本移除：${entry.lemma}`);
+    } else {
+      state.vocab.add(entryId);
+      showToast(`已收藏至生词本：${entry.lemma}`);
+    }
+    saveSet(LS_VOCAB, state.vocab);
+    updateVocabBadge();
+  }
+
+  /* ========================================================================
+     HOME VIEW
+     ======================================================================== */
+  function initHome() {
+    const gMeta = $('#homeGrammarMeta');
+    if (gMeta) gMeta.textContent = `${GRAMMAR.length} 大章节 · ${allLessons.length} 专题 · 古典/教会读音对比台与 ${QUIZ_BANK.length} 题自测`;
+    const dMeta = $('#homeDictMeta');
+    const greekCnt = DICT.filter((e) => e.greek).length;
+    const derivCnt = DICT.filter((e) => e.derivatives).length;
+    if (dMeta) dMeta.textContent = `${DICT.length} 词条 · ${greekCnt} 希腊词源 · ${derivCnt} 衍生词族 · ${morphIndex.size.toLocaleString()} 词形`;
+    const cMeta = $('#homeClassicsMeta');
+    const totalSent = WORKS.reduce((sum, w) => sum + w.sentences.length, 0);
+    if (cMeta) cMeta.textContent = `${WORKS.length} 部跨时代文献（古典/圣经/中世纪/圣颂）· ${totalSent} 组句句对应`;
+
+    renderDailySententia();
+
+    $('#nextSententiaBtn').addEventListener('click', () => {
+      state.sententiaIdx = (state.sententiaIdx + 1) % DAILY_SENTENTIAE.length;
+      renderDailySententia();
+    });
+
+    $('#sententiaJumpBtn').addEventListener('click', () => {
+      const s = DAILY_SENTENTIAE[state.sententiaIdx];
+      navigateTo('classics', { workId: s.workId, sentenceNum: s.num });
+    });
+
+    // Clickable words in daily quote
+    $('#sententiaLatin').addEventListener('click', (e) => {
+      const span = e.target.closest('.lat-word');
+      if (!span) return;
+      const word = span.dataset.word;
+      const res = Morph.analyzeWord(word, morphIndex, dictMap);
+      if (res.matches.length > 0) {
+        navigateTo('dictionary', { entryId: res.matches[0].entry.id, query: word });
+      } else {
+        navigateTo('dictionary', { query: word });
+      }
+    });
+
+    // Hero instant search
+    const heroInput = $('#heroSearchInput');
+    const heroBox = $('#heroQuickResults');
+
+    function updateHeroDropdown() {
+      const q = heroInput.value.trim();
+      if (!q) {
+        heroBox.hidden = true;
+        return;
+      }
+      const { results, morph } = searchDictionary(q, 'all', 'all');
+      let html = '';
+      if (Morph.hasNonClassicalJ(q)) {
+        html += `<div style="padding:0.55rem 0.9rem;background:#f9ebe9;font-size:0.8rem;color:#8c231f;">提示：古典拉丁语无字母 j，已为您自动映射古典辅音 i 检索。</div>`;
+      }
+      if (morph && morph.matches.length > 0) {
+        const m0 = morph.matches[0];
+        html += `<div style="padding:0.55rem 0.9rem;background:#faf3e1;font-size:0.82rem;border-bottom:1px solid #dfd5c5;">
+          <strong>词形解析：</strong> <span class="lat">${escHtml(q)}</span> → <strong>${escHtml(m0.entry.lemma)}</strong>（${escHtml(m0.tags.slice(0, 3).join(' / '))}）
+        </div>`;
+      }
+      if (results.length === 0) {
+        html += `<div style="padding:0.9rem;color:#7c7062;font-size:0.88rem;">未找到匹配词条，按回车进入词典页面尝试更多筛选。</div>`;
+      } else {
+        html += results.slice(0, 6).map((e) => `
+          <button class="modal-item" data-jump-entry="${escHtml(e.id)}">
+            <div>
+              <strong class="lat" style="font-size:1.1rem;">${escHtml(e.lemma)}</strong>
+              <span class="pos-pill" style="margin-left:0.4rem;">${escHtml(e.pos)}</span>
+              <div style="font-size:0.82rem;color:#584e43;">${escHtml(e.zh)}</div>
+            </div>
+            <span style="font-size:0.78rem;color:#8c231f;">详情 →</span>
+          </button>
+        `).join('');
+      }
+      heroBox.innerHTML = html;
+      heroBox.hidden = false;
+    }
+
+    heroInput.addEventListener('input', updateHeroDropdown);
+    heroInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        heroBox.hidden = true;
+        navigateTo('dictionary', { query: heroInput.value.trim() });
+      }
+    });
+    $('#heroSearchBtn').addEventListener('click', () => {
+      heroBox.hidden = true;
+      navigateTo('dictionary', { query: heroInput.value.trim() });
+    });
+
+    heroBox.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-jump-entry]');
+      if (!btn) return;
+      heroBox.hidden = true;
+      navigateTo('dictionary', { entryId: btn.dataset.jumpEntry, query: heroInput.value.trim() });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.hero-search-box')) heroBox.hidden = true;
+    });
+
+    $$('.hint-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const w = chip.dataset.quickWord;
+        heroInput.value = w;
+        navigateTo('dictionary', { query: w });
+      });
+    });
+  }
+
+  function renderDailySententia() {
+    const s = DAILY_SENTENTIAE[state.sententiaIdx];
+    $('#sententiaLatin').innerHTML = tokenizeLatinHtml(s.latin, true);
+    $('#sententiaIpa').textContent = '古典复原：/' + Morph.toClassicalIPA(s.latin) + '/   ·   教会拉丁：/' + Morph.toEcclesiasticalIPA(s.latin) + '/';
+    $('#sententiaZh').textContent = s.zh;
+    $('#sententiaSource').textContent = '—— ' + s.source;
+  }
+
+  // Reusable Classical vs. Ecclesiastical Pronunciation Comparator renderer
+  function bindPronComparator(containerEl, inputEl, outputEl) {
+    if (!inputEl || !outputEl) return;
+    const update = () => {
+      const val = inputEl.value.trim();
+      if (!val) {
+        outputEl.innerHTML = '<div style="color:#7c7062;font-size:0.86rem;">请输入任意拉丁语单词或句子以实时对比读音。</div>';
+        return;
+      }
+      const clsIpa = '/' + Morph.toClassicalIPA(val) + '/';
+      const eccIpa = '/' + Morph.toEcclesiasticalIPA(val) + '/';
+      const diffs = Morph.explainPronunciationDiffs(val);
+      outputEl.innerHTML = `
+        <div class="dual-ipa-grid">
+          <div class="ipa-pill-card ipa-classical">
+            <span class="ipa-pill-label">古典复原发音 (Prōnūntiātiō Restitūta)</span>
+            <span class="ipa-pill-val">${escHtml(clsIpa)}</span>
+          </div>
+          <div class="ipa-pill-card ipa-eccl">
+            <span class="ipa-pill-label">教会拉丁发音 (Prōnūntiātiō Ecclēsiastica)</span>
+            <span class="ipa-pill-val">${escHtml(eccIpa)}</span>
+          </div>
+        </div>
+        ${diffs.length ? `
+          <ul class="pron-diff-list">
+            ${diffs.map((d) => `<li>${escHtml(d)}</li>`).join('')}
+          </ul>
+        ` : `<div style="margin-top:0.55rem;font-size:0.84rem;color:#385742;">本段未触发主要辅音腭化或双元音单化差异，两种读音体系基本一致。</div>`}
+      `;
+    };
+    inputEl.addEventListener('input', update);
+    if (containerEl) {
+      $$('[data-pron-preset]', containerEl).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          inputEl.value = btn.dataset.pronPreset;
+          update();
+        });
+      });
+    }
+    update();
+  }
+
+  /* ========================================================================
+     GRAMMAR MODULE (Lessons + Inflection Lab + Quiz)
+     ======================================================================== */
+  function renderGrammarView() {
+    // Update mode tabs
+    $$('[data-grammar-tab]').forEach((b) => b.classList.toggle('active', b.dataset.grammarTab === state.grammarTab));
+    $('#grammarPanelLessons').classList.toggle('active', state.grammarTab === 'lessons');
+    $('#grammarPanelLab').classList.toggle('active', state.grammarTab === 'lab');
+    $('#grammarPanelQuiz').classList.toggle('active', state.grammarTab === 'quiz');
+
+    renderGrammarToc();
+    if (state.grammarTab === 'lessons') renderGrammarLesson();
+    else if (state.grammarTab === 'lab') renderInflectionLab();
+    else if (state.grammarTab === 'quiz') renderQuizView();
+  }
+
+  function renderGrammarToc() {
+    const done = state.doneLessons.size;
+    const total = allLessons.length;
+    $('#grammarProgressText').textContent = `${done} / ${total}`;
+    $('#grammarProgressFill').style.width = total ? `${Math.round((done / total) * 100)}%` : '0%';
+
+    const toc = $('#grammarToc');
+    toc.innerHTML = GRAMMAR.map((ch) => `
+      <div class="toc-chapter">
+        <div class="toc-chapter-btn">
+          <span><span class="toc-num">${escHtml(ch.roman)}.</span>${escHtml(ch.title)}</span>
+        </div>
+        <ul class="toc-lessons">
+          ${ch.lessons.map((les) => {
+            const isActive = state.grammarTab === 'lessons' && state.activeLessonId === les.id;
+            const isDone = state.doneLessons.has(les.id);
+            return `
+              <li>
+                <button class="toc-lesson-btn ${isActive ? 'active' : ''}" data-lesson-id="${escHtml(les.id)}">
+                  <span>${escHtml(les.title)}</span>
+                  ${isDone ? '<span class="toc-done-dot" title="已掌握">✓</span>' : ''}
+                </button>
+              </li>
+            `;
+          }).join('')}
+        </ul>
+      </div>
+    `).join('');
+  }
+
+  function renderGrammarLesson() {
+    const les = lessonMap.get(state.activeLessonId) || allLessons[0];
+    if (!les) return;
+    state.activeLessonId = les.id;
+
+    $('#grammarBreadcrumb').textContent = `第 ${les.chapterRoman} 章 · ${les.chapterTitle}  ›  ${les.title}`;
+    const doneBtn = $('#markLessonDoneBtn');
+    const isDone = state.doneLessons.has(les.id);
+    doneBtn.textContent = isDone ? '✓ 已标记掌握（点击取消）' : '标记本节已掌握';
+    doneBtn.className = isDone ? 'btn btn-laurel btn-sm' : 'btn btn-outline btn-sm';
+
+    const article = $('#lessonArticle');
+    article.classList.toggle('highlight-endings', state.highlightEndings);
+
+    let html = `
+      <h1>${escHtml(les.title)}</h1>
+      <p class="lesson-latin-subtitle">${escHtml(formatDisplayLatin(les.latinTitle, state.grammarMacrons))}</p>
+      <p class="lesson-lead">${escHtml(formatDisplayLatin(les.lead, state.grammarMacrons))}</p>
+      ${les.sections.map((sec) => `
+        <section class="lesson-section">
+          <h2>${escHtml(sec.heading)}</h2>
+          ${state.grammarMacrons ? sec.html : Morph.stripMacrons(sec.html)}
+        </section>
+      `).join('')}
+    `;
+    article.innerHTML = html;
+
+    // If this lesson contains the inline Classical vs Ecclesiastical comparator, wire it up!
+    const inlineComp = $('#inlinePronComparator', article);
+    if (inlineComp) {
+      bindPronComparator(inlineComp, $('#pronCompInput', inlineComp), $('#pronCompOutput', inlineComp));
+    }
+
+    // Pager
+    const idx = allLessons.findIndex((l) => l.id === les.id);
+    const prev = idx > 0 ? allLessons[idx - 1] : null;
+    const next = idx < allLessons.length - 1 ? allLessons[idx + 1] : null;
+    $('#lessonPager').innerHTML = `
+      ${prev ? `<button class="btn btn-outline" data-lesson-jump="${escHtml(prev.id)}">← 上一节：${escHtml(prev.title)}</button>` : '<span></span>'}
+      ${next ? `<button class="btn btn-primary" data-lesson-jump="${escHtml(next.id)}">下一节：${escHtml(next.title)} →</button>` : '<button class="btn btn-laurel" data-goto-quiz="1">全部学完！前往互动自测 →</button>'}
+    `;
+  }
+
+  // ---- Inflection Lab ----
+  function renderNounTableHtml(entry, dec) {
+    if (!dec) return '<p>该名词无规则变格表。</p>';
+    return `
+      <div class="table-wrap highlight-endings">
+        <table class="grammar-table">
+          <thead>
+            <tr><th>格 (Cāsus)</th><th>单数 (Singulāris)</th><th>复数 (Plūrālis)</th></tr>
+          </thead>
+          <tbody>
+            ${dec.cases.map((cName, i) => `
+              <tr>
+                <td class="row-label">${escHtml(cName)}</td>
+                <td class="lat-cell">${dec.sg[i].html}</td>
+                <td class="lat-cell">${dec.pl[i].html}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${dec.extra && dec.extra.length ? `<p style="font-size:0.84rem;color:#584e43;"><strong>特殊/变体形式：</strong>${dec.extra.map((x) => `<span class="lat">${escHtml(x.form)}</span>（${escHtml(x.label)}）`).join('；')}</p>` : ''}
+    `;
+  }
+
+  function renderAdjTableHtml(entry, dec) {
+    if (!dec) return '<p>该形容词无规则变格表。</p>';
+    return `
+      <div class="lab-grid-2">
+        <div>
+          <h4 style="margin:0 0 0.4rem;color:#8c231f;">单数 (Singulāris)</h4>
+          <div class="table-wrap highlight-endings">
+            <table class="grammar-table">
+              <thead><tr><th>格</th><th>阳性 (m.)</th><th>阴性 (f.)</th><th>中性 (n.)</th></tr></thead>
+              <tbody>
+                ${dec.cases.map((c, i) => `<tr><td class="row-label">${escHtml(c)}</td><td class="lat-cell">${dec.sg.m[i].html}</td><td class="lat-cell">${dec.sg.f[i].html}</td><td class="lat-cell">${dec.sg.n[i].html}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h4 style="margin:0 0 0.4rem;color:#8c231f;">复数 (Plūrālis)</h4>
+          <div class="table-wrap highlight-endings">
+            <table class="grammar-table">
+              <thead><tr><th>格</th><th>阳性 (m.)</th><th>阴性 (f.)</th><th>中性 (n.)</th></tr></thead>
+              <tbody>
+                ${dec.cases.map((c, i) => `<tr><td class="row-label">${escHtml(c)}</td><td class="lat-cell">${dec.pl.m[i].html}</td><td class="lat-cell">${dec.pl.f[i].html}</td><td class="lat-cell">${dec.pl.n[i].html}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      ${(dec.comp || dec.sup || dec.adv) ? `
+        <div class="callout callout-tip">
+          <span class="callout-title">比较级、最高级与派生副词</span>
+          ${dec.comp ? `• <strong>比较级：</strong><span class="lat">${escHtml(dec.comp)}</span><br/>` : ''}
+          ${dec.sup ? `• <strong>最高级：</strong><span class="lat">${escHtml(dec.sup)}</span><br/>` : ''}
+          ${dec.adv ? `• <strong>副词：</strong><span class="lat">${escHtml(dec.adv)}</span>` : ''}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderVerbMoodHtml(conj, groupKey, title) {
+    const grp = conj[groupKey];
+    if (!grp) return `<div class="callout callout-warn">该动词无此语态/语气形态（不及物或异态/缺陷动词）。</div>`;
+    const tenseLabels = {
+      pres: '现在时 (Praes.)', impf: '未完成 (Impf.)', fut: '将来时 (Fut.)',
+      perf: '完成时 (Perf.)', plup: '过去完成 (Plup.)', futp: '将来完成 (Fut.P.)'
+    };
+    const persons = ['1s (ego)', '2s (tū)', '3s (is/ea/id)', '1p (nōs)', '2p (vōs)', '3p (eī)'];
+    const tenses = Object.keys(grp).filter((t) => Array.isArray(grp[t]));
+    if (!tenses.length) return '';
+    return `
+      <h4 style="margin:0.4rem 0 0.45rem;color:#8c231f;">${escHtml(title)}</h4>
+      <div class="table-wrap">
+        <table class="grammar-table">
+          <thead>
+            <tr><th>人称</th>${tenses.map((t) => `<th>${escHtml(tenseLabels[t] || t)}</th>`).join('')}</tr>
+          </thead>
+          <tbody>
+            ${persons.map((p, pi) => `
+              <tr>
+                <td class="row-label">${escHtml(p)}</td>
+                ${tenses.map((t) => `<td class="lat-cell">${escHtml(grp[t][pi] || '—')}</td>`).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderVerbNonFiniteHtml(conj) {
+    const inf = conj.inf || {};
+    const part = conj.part || {};
+    const imp = conj.imp || {};
+    return `
+      <div class="lab-grid-2">
+        <div class="lab-subcard">
+          <h4>命令式与不定式 (Imperātīvus & Īnfīnītīva)</h4>
+          <table class="grammar-table">
+            <tbody>
+              ${imp.sg ? `<tr><td class="row-label">命令式 (2s / 2p)</td><td class="lat-cell">${escHtml(imp.sg)} / ${escHtml(imp.pl || '—')}</td></tr>` : ''}
+              ${inf.presAct ? `<tr><td class="row-label">现在主动不定式</td><td class="lat-cell">${escHtml(inf.presAct)}</td></tr>` : ''}
+              ${inf.presPass ? `<tr><td class="row-label">现在被动不定式</td><td class="lat-cell">${escHtml(inf.presPass)}</td></tr>` : ''}
+              ${inf.perfAct ? `<tr><td class="row-label">完成主动不定式</td><td class="lat-cell">${escHtml(inf.perfAct)}</td></tr>` : ''}
+              ${inf.perfPass ? `<tr><td class="row-label">完成被动不定式</td><td class="lat-cell">${escHtml(inf.perfPass)}</td></tr>` : ''}
+              ${inf.futAct ? `<tr><td class="row-label">将来主动不定式</td><td class="lat-cell">${escHtml(inf.futAct)}</td></tr>` : ''}
+            </tbody>
+          </table>
+        </div>
+        <div class="lab-subcard">
+          <h4>分词与动形词 (Participia & Gerundīvum)</h4>
+          <table class="grammar-table">
+            <tbody>
+              ${part.presAct ? `<tr><td class="row-label">现在主动分词</td><td class="lat-cell">${escHtml(part.presAct)}</td></tr>` : ''}
+              ${part.perfPass ? `<tr><td class="row-label">完成被动分词</td><td class="lat-cell">${escHtml(part.perfPass)}</td></tr>` : ''}
+              ${part.futAct ? `<tr><td class="row-label">将来主动分词</td><td class="lat-cell">${escHtml(part.futAct)}</td></tr>` : ''}
+              ${part.gerundive ? `<tr><td class="row-label">动形词 (Gerundīvum)</td><td class="lat-cell">${escHtml(part.gerundive)}</td></tr>` : ''}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderInflectionLab() {
+    $$('[data-lab-kind]').forEach((b) => b.classList.toggle('active', b.dataset.labKind === state.labKind));
+    const selRow = $('#labSelectorRow');
+    const out = $('#labOutput');
+
+    if (state.labKind === 'pron') {
+      selRow.innerHTML = `
+        <label style="font-size:0.86rem;font-weight:600;">输入任意拉丁词或名句，即时对比古典复原 vs. 教会拉丁读音：</label>
+        <input type="text" id="labPronInput" class="lab-input" style="flex:1;min-width:260px;" value="Gloria in excelsis Deo, et in terra pax; Vēnī, vīdī, vīcī" />
+        <div class="pron-presets" style="width:100%;margin-top:0.3rem;">
+          <button class="hint-chip" data-pron-preset="Cicerō, Caesar, Rēgīna caelī">Cicerō &amp; Caesar</button>
+          <button class="hint-chip" data-pron-preset="Vēnī, vīdī, vīcī">Vēnī, vīdī, vīcī</button>
+          <button class="hint-chip" data-pron-preset="In principio erat Verbum">In principio erat Verbum</button>
+          <button class="hint-chip" data-pron-preset="Agnus Dei, qui tollis peccata mundi, miserere nobis">Agnus Dei</button>
+          <button class="hint-chip" data-pron-preset="Dies irae, dies illa, rex tremendae majestatis">Dies irae</button>
+          <button class="hint-chip" data-pron-preset="scientia, grātia, philosophia, mihi, nihil">五大高频差异词</button>
+        </div>
+      `;
+      out.innerHTML = `<div id="labPronOut"></div>`;
+      bindPronComparator(selRow, $('#labPronInput'), $('#labPronOut'));
+      return;
+    }
+
+    if (state.labKind === 'ending') {
+      selRow.innerHTML = `
+        <label style="font-size:0.86rem;font-weight:600;">输入词尾或任意拉丁变格/变位词：</label>
+        <input type="text" id="labEndingInput" class="lab-input" placeholder="如 -ibus / -ōrum / abūtēre / rēgibus / virumque…" value="" />
+        <span style="font-size:0.8rem;color:#7c7062;">同时检索经典词尾表与 31,000+ 词形索引</span>
+      `;
+      const renderEndingResults = (q) => {
+        const cleanQ = (q || '').trim();
+        let html = '';
+        if (cleanQ && !cleanQ.startsWith('-')) {
+          const analysis = Morph.analyzeWord(cleanQ, morphIndex, dictMap);
+          if (analysis.matches.length > 0) {
+            html += `<div class="callout callout-classical">
+              <span class="callout-title">精确词形还原：${escHtml(cleanQ)} <span style="font-family:monospace;font-weight:400;">${escHtml(analysis.ipa)}</span></span>
+              ${analysis.enclitic ? `<p style="margin:0.2rem 0 0.5rem;">附着词识别：<strong>${escHtml(analysis.enclitic.suffix)}</strong>（${escHtml(analysis.enclitic.meaning)}）</p>` : ''}
+              ${analysis.matches.map((m) => `
+                <div style="margin:0.35rem 0;">
+                  <strong class="lat" style="font-size:1.1rem;">${escHtml(m.entry.lemma)}</strong> (${escHtml(m.entry.pos)}) — ${escHtml(m.entry.zh)}
+                  <br/><span style="font-size:0.82rem;color:#385742;">形态：${escHtml(m.tags.join('；'))}</span>
+                </div>
+              `).join('')}
+            </div>`;
+          }
+        }
+        const normQ = Morph.normalizeQuery(cleanQ.replace(/^-/, ''));
+        const filtered = normQ
+          ? Morph.ENDING_GUIDE.filter((g) => Morph.normalizeQuery(g.end).includes(normQ) || g.matches.some((m) => m.toLowerCase().includes(normQ)))
+          : Morph.ENDING_GUIDE;
+        html += `
+          <div class="table-wrap">
+            <table class="grammar-table">
+              <thead><tr><th>常见古典词尾</th><th>可能对应的语法形态（名词 / 动词）</th></tr></thead>
+              <tbody>
+                ${filtered.map((g) => `<tr><td class="lat-cell row-label">${escHtml(g.end)}</td><td>${g.matches.map(escHtml).join('<br/>')}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+        out.innerHTML = html;
+      };
+      renderEndingResults('');
+      $('#labEndingInput').addEventListener('input', (e) => renderEndingResults(e.target.value));
+      return;
+    }
+
+    const posFilter = state.labKind === 'noun' ? 'n.' : state.labKind === 'adj' ? 'adj.' : 'v.';
+    const candidates = DICT.filter((e) => {
+      if (e.pos !== posFilter) return false;
+      if (posFilter === 'n.') return !!Morph.declineNoun(e);
+      if (posFilter === 'adj.') return !!Morph.declineAdjective(e);
+      return !!Morph.conjugateVerb(e);
+    });
+
+    const defaults = { noun: 'rex', adj: 'bonus', verb: 'amo' };
+    let active = candidates.find((c) => c.id === state.labSelectedId) || candidates.find((c) => c.id === defaults[state.labKind]) || candidates[0];
+    if (!active) return;
+    state.labSelectedId = active.id;
+
+    let extraControls = '';
+    if (state.labKind === 'verb') {
+      extraControls = `
+        <div style="display:flex;gap:0.3rem;margin-left:auto;">
+          <button class="seg-btn ${state.labVerbMood === 'indicative' ? 'active' : ''}" data-lab-mood="indicative">陈述式</button>
+          <button class="seg-btn ${state.labVerbMood === 'subjunctive' ? 'active' : ''}" data-lab-mood="subjunctive">虚拟式</button>
+          <button class="seg-btn ${state.labVerbMood === 'nonfinite' ? 'active' : ''}" data-lab-mood="nonfinite">命令/不定/分词</button>
+        </div>
+      `;
+    }
+
+    selRow.innerHTML = `
+      <label style="font-size:0.86rem;font-weight:600;">选择词条（共 ${candidates.length} 词可实时生成）：</label>
+      <select id="labWordSelect" class="lab-select">
+        ${candidates.map((c) => `<option value="${escHtml(c.id)}" ${c.id === active.id ? 'selected' : ''}>${escHtml(c.lemma)} — ${escHtml(c.zh.slice(0, 22))}</option>`).join('')}
+      </select>
+      <button class="btn btn-outline btn-sm" id="labOpenInDict">在词典中打开 →</button>
+      ${extraControls}
+    `;
+
+    $('#labWordSelect').addEventListener('change', (e) => {
+      state.labSelectedId = e.target.value;
+      renderInflectionLab();
+    });
+    $('#labOpenInDict').addEventListener('click', () => navigateTo('dictionary', { entryId: active.id }));
+    $$('[data-lab-mood]', selRow).forEach((b) => {
+      b.addEventListener('click', () => {
+        state.labVerbMood = b.dataset.labMood;
+        renderInflectionLab();
+      });
+    });
+
+    const headerHtml = `
+      <div style="margin-bottom:1rem;padding-bottom:0.75rem;border-bottom:1px solid #dfd5c5;">
+        <span class="lat" style="font-size:1.55rem;font-weight:700;">${escHtml(active.lemma)}</span>
+        <span class="lat" style="color:#8c231f;margin-left:0.6rem;">${escHtml(active.parts)}</span>
+        <div style="font-family:monospace;font-size:0.82rem;color:#385742;margin-top:0.2rem;">古典 IPA：${escHtml(Morph.wordToClassicalIPA(active.lemma))}</div>
+        <div style="font-size:0.9rem;color:#584e43;margin-top:0.25rem;">${escHtml(active.zh)} ${active.note ? `（${escHtml(active.note)}）` : ''}</div>
+      </div>
+    `;
+
+    if (state.labKind === 'noun') {
+      out.innerHTML = headerHtml + renderNounTableHtml(active, Morph.declineNoun(active));
+    } else if (state.labKind === 'adj') {
+      out.innerHTML = headerHtml + renderAdjTableHtml(active, Morph.declineAdjective(active));
+    } else {
+      const conj = Morph.conjugateVerb(active);
+      let body = '';
+      if (state.labVerbMood === 'indicative') {
+        body += renderVerbMoodHtml(conj, 'indAct', conj.isDeponent ? '陈述式（异态动词：被动形表主动义）' : '陈述式 · 主动语态 (Indicātīvus Āctīvus)');
+        if (conj.indPass) body += renderVerbMoodHtml(conj, 'indPass', '陈述式 · 被动语态 (Indicātīvus Passīvus)');
+      } else if (state.labVerbMood === 'subjunctive') {
+        body += renderVerbMoodHtml(conj, 'subjAct', conj.isDeponent ? '虚拟式（异态动词）' : '虚拟式 · 主动语态 (Coniūnctīvus Āctīvus)');
+        if (conj.subjPass) body += renderVerbMoodHtml(conj, 'subjPass', '虚拟式 · 被动语态 (Coniūnctīvus Passīvus)');
+      } else {
+        body += renderVerbNonFiniteHtml(conj);
+      }
+      out.innerHTML = headerHtml + body;
+    }
+  }
+
+  // ---- Interactive Grammar Quiz ----
+  function startQuiz(cat) {
+    state.quizCategory = cat;
+    const pool = cat === '全部' ? QUIZ_BANK : QUIZ_BANK.filter((q) => q.category === cat);
+    state.quizQuestions = pool.slice();
+    state.quizIdx = 0;
+    state.quizScore = 0;
+    state.quizAnswered = false;
+    renderQuizView();
+  }
+
+  function renderQuizView() {
+    const categories = ['全部', ...Array.from(new Set(QUIZ_BANK.map((q) => q.category)))];
+    $('#quizFilters').innerHTML = categories.map((cat) => `
+      <button class="filter-chip ${state.quizCategory === cat ? 'active' : ''}" data-quiz-cat="${escHtml(cat)}">${escHtml(cat)}</button>
+    `).join('');
+
+    if (state.quizQuestions.length === 0) {
+      startQuiz(state.quizCategory);
+      return;
+    }
+
+    const stage = $('#quizStage');
+    if (state.quizIdx >= state.quizQuestions.length) {
+      const pct = Math.round((state.quizScore / state.quizQuestions.length) * 100);
+      stage.innerHTML = `
+        <div class="quiz-card" style="text-align:center;padding:2rem;">
+          <div style="font-family:Cinzel,serif;font-size:2.2rem;color:#8c231f;font-weight:700;">${state.quizScore} / ${state.quizQuestions.length}</div>
+          <p style="font-size:1.05rem;margin:0.5rem 0 1.2rem;">正确率 <strong>${pct}%</strong> · ${pct >= 85 ? 'Optime! 你的古典语法功底相当扎实！' : 'Bene! 结合系统语法表格复习错题会进步飞快。'}</p>
+          <button class="btn btn-primary" id="quizRestartBtn">重新开始本组练习</button>
+        </div>
+      `;
+      $('#quizRestartBtn').addEventListener('click', () => startQuiz(state.quizCategory));
+      return;
+    }
+
+    const q = state.quizQuestions[state.quizIdx];
+    stage.innerHTML = `
+      <div class="quiz-card">
+        <div class="quiz-meta-row">
+          <span>专题：<strong>${escHtml(q.category)}</strong></span>
+          <span>第 ${state.quizIdx + 1} / ${state.quizQuestions.length} 题 · 当前得分 ${state.quizScore}</span>
+        </div>
+        <div class="quiz-prompt">${escHtml(q.prompt)}</div>
+        <div class="quiz-options">
+          ${q.options.map((opt, idx) => `<button class="quiz-opt" data-opt-idx="${idx}">${String.fromCharCode(65 + idx)}. ${escHtml(opt)}</button>`).join('')}
+        </div>
+        <div class="quiz-feedback" id="quizFeedback" hidden></div>
+      </div>
+    `;
+  }
+
+  /* ========================================================================
+     DICTIONARY MODULE
+     ======================================================================== */
+  function searchDictionary(query, posFilter, letterFilter) {
+    const qRaw = (query || '').trim();
+    const qNorm = Morph.normalizeQuery(qRaw);
+    const isLatinQuery = /^[a-zāēīōūȳ\s-]+$/i.test(qRaw);
+
+    let morph = null;
+    const morphEntryIds = new Set();
+    if (qRaw && isLatinQuery && !qRaw.includes(' ')) {
+      morph = Morph.analyzeWord(qRaw, morphIndex, dictMap);
+      morph.matches.forEach((m) => morphEntryIds.add(m.entry.id));
+    }
+
+    let pool = DICT;
+    if (posFilter && posFilter !== 'all') {
+      pool = pool.filter((e) => e.pos === posFilter);
+    }
+    if (letterFilter && letterFilter !== 'all') {
+      pool = pool.filter((e) => Morph.normalizeQuery(e.lemma).startsWith(letterFilter.toLowerCase()));
+    }
+    if (state.dictFilterGreek) {
+      pool = pool.filter((e) => !!e.greek);
+    }
+    if (state.dictFilterDeriv) {
+      pool = pool.filter((e) => !!e.derivatives);
+    }
+
+    if (!qRaw) {
+      return { results: pool, morph: null };
+    }
+
+    const qLower = qRaw.toLowerCase();
+    const scored = [];
+    for (const e of pool) {
+      const lemNorm = Morph.normalizeQuery(e.lemma);
+      const partsNorm = Morph.normalizeQuery(e.parts);
+      let score = 0;
+
+      if (lemNorm === qNorm) score = 100;
+      else if (morphEntryIds.has(e.id)) score = 92;
+      else if (lemNorm.startsWith(qNorm)) score = 80;
+      else if (e.zh.includes(qRaw) || (e.note && e.note.includes(qRaw))) score = 70;
+      else if (partsNorm.includes(qNorm)) score = 60;
+      else if (e.greek && (
+        e.greek.form.toLowerCase().includes(qLower) ||
+        e.greek.roman.toLowerCase().includes(qLower) ||
+        e.greek.gloss.includes(qRaw)
+      )) score = 68;
+      else if (e.derivatives && (
+        (e.derivatives.en && e.derivatives.en.some((d) => d.toLowerCase().includes(qLower))) ||
+        (e.derivatives.romance && e.derivatives.romance.toLowerCase().includes(qLower)) ||
+        (e.derivatives.latin && Morph.normalizeQuery(e.derivatives.latin).includes(qNorm))
+      )) score = 64;
+
+      if (score > 0) scored.push({ entry: e, score });
+    }
+
+    scored.sort((a, b) => b.score - a.score || Morph.normalizeQuery(a.entry.lemma).localeCompare(Morph.normalizeQuery(b.entry.lemma)));
+    return { results: scored.map((s) => s.entry), morph };
+  }
+
+  function initDictionaryControls() {
+    $('#dictStatsPill').textContent = `${DICT.length} 核心词条 · ${morphIndex.size.toLocaleString()} 屈折词形`;
+
+    // Classical Latin Alphabet Bar (visibly marking absence of J!)
+    const letters = ['全部', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'NO_J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'];
+    $('#dictAlphaBar').innerHTML = letters.map((lt) => {
+      if (lt === 'NO_J') {
+        return `<button class="alpha-btn alpha-noj" data-noj="1" title="古典拉丁语没有字母 J（辅音 /j/ 写作 I）"><s>J</s></button>`;
+      }
+      const val = lt === '全部' ? 'all' : lt;
+      return `<button class="alpha-btn ${state.dictLetter === val ? 'active' : ''}" data-letter="${val}">${lt}</button>`;
+    }).join('');
+
+    const inp = $('#dictSearchInput');
+    const clearBtn = $('#dictClearBtn');
+    inp.addEventListener('input', () => {
+      state.dictQuery = inp.value;
+      clearBtn.hidden = !inp.value;
+      renderDictionaryView();
+    });
+    clearBtn.addEventListener('click', () => {
+      inp.value = '';
+      state.dictQuery = '';
+      clearBtn.hidden = true;
+      renderDictionaryView();
+    });
+
+    $('#dictPosFilters').addEventListener('click', (e) => {
+      if (e.target.closest('#dictFilterGreek')) {
+        state.dictFilterGreek = !state.dictFilterGreek;
+        $('#dictFilterGreek').classList.toggle('active', state.dictFilterGreek);
+        renderDictionaryView();
+        return;
+      }
+      if (e.target.closest('#dictFilterDeriv')) {
+        state.dictFilterDeriv = !state.dictFilterDeriv;
+        $('#dictFilterDeriv').classList.toggle('active', state.dictFilterDeriv);
+        renderDictionaryView();
+        return;
+      }
+      const btn = e.target.closest('[data-pos]');
+      if (!btn) return;
+      state.dictPos = btn.dataset.pos;
+      $$('#dictPosFilters .filter-chip[data-pos]').forEach((b) => b.classList.toggle('active', b.dataset.pos === state.dictPos));
+      renderDictionaryView();
+    });
+
+    $('#dictAlphaBar').addEventListener('click', (e) => {
+      const noj = e.target.closest('[data-noj]');
+      if (noj) {
+        showToast('古典拉丁语无字母 J：请点 I 检索 Iūlius、iam、iūs、iubeō 等词！');
+        return;
+      }
+      const btn = e.target.closest('[data-letter]');
+      if (!btn) return;
+      state.dictLetter = btn.dataset.letter;
+      $$('#dictAlphaBar .alpha-btn').forEach((b) => b.classList.toggle('active', b.dataset.letter === state.dictLetter));
+      renderDictionaryView();
+    });
+  }
+
+  function renderDictionaryView() {
+    const clearBtn = $('#dictClearBtn');
+    if (clearBtn) clearBtn.hidden = !state.dictQuery;
+
+    const { results, morph } = searchDictionary(state.dictQuery, state.dictPos, state.dictLetter);
+
+    // Morphological Banner
+    const banner = $('#dictMorphBanner');
+    if (state.dictQuery.trim() && (Morph.hasNonClassicalJ(state.dictQuery) || (morph && morph.matches.length > 0))) {
+      let bHtml = '';
+      if (Morph.hasNonClassicalJ(state.dictQuery)) {
+        bHtml += `<div style="color:#8c231f;margin-bottom:0.4rem;"><strong>古典正字提示：</strong>古典拉丁语没有字母 <code>j</code>，已自动将您的输入按古典辅音 <code>i</code> 进行匹配。</div>`;
+      }
+      if (morph && morph.matches.length > 0) {
+        bHtml += `<div><strong>智能词形还原：</strong><span class="lat" style="font-size:1.15rem;font-weight:700;">${escHtml(morph.clean)}</span> <span style="font-family:monospace;color:#385742;">${escHtml(morph.ipa)}</span>`;
+        if (morph.enclitic) {
+          bHtml += ` <span class="pos-pill" style="background:#f9ebe9;color:#8c231f;">含附着词 ${escHtml(morph.enclitic.suffix)}</span>`;
+        }
+        bHtml += `</div><div class="morph-tags">` + morph.matches.map((m) => `
+          <button class="morph-chip" data-select-entry="${escHtml(m.entry.id)}">
+            <strong class="lat">${escHtml(m.entry.lemma)}</strong>
+            <span style="color:#7c7062;">(${escHtml(m.entry.pos)})</span>
+            <span style="color:#385742;">${escHtml(m.tags.slice(0, 3).join(' / '))}</span>
+          </button>
+        `).join('') + `</div>`;
+      }
+      banner.innerHTML = bHtml;
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+
+    // List column
+    $('#dictResultCount').textContent = `找到 ${results.length} 个古典词条`;
+    const listEl = $('#dictResultsList');
+    if (results.length === 0) {
+      listEl.innerHTML = `<div style="padding:2rem 1rem;text-align:center;color:#7c7062;">未找到匹配词条，请尝试清除词性/字母筛选或输入不同关键词。</div>`;
+    } else {
+      if (!results.some((r) => r.id === state.dictActiveId)) {
+        state.dictActiveId = results[0].id;
+      }
+      // Render up to 160 rows cleanly for zero jank
+      const visible = results.slice(0, 160);
+      listEl.innerHTML = visible.map((e) => `
+        <div class="dict-row ${e.id === state.dictActiveId ? 'active' : ''}" data-select-entry="${escHtml(e.id)}">
+          <div class="dict-row-top">
+            <span class="dict-headword">
+              ${escHtml(e.lemma)}
+              ${e.greek ? '<span class="mini-badge mini-badge-greek" title="含古希腊语词源">希</span>' : ''}
+              ${e.derivatives ? '<span class="mini-badge mini-badge-deriv" title="含英语/罗曼语衍生词">衍</span>' : ''}
+              ${e.era ? `<span class="mini-badge mini-badge-era">${escHtml(e.era)}</span>` : ''}
+            </span>
+            <span class="pos-pill">${escHtml(e.pos)}</span>
+          </div>
+          <div class="dict-parts">${escHtml(e.parts)}</div>
+          <div class="dict-zh-brief">${escHtml(e.zh)}</div>
+        </div>
+      `).join('') + (results.length > 160 ? `<div style="padding:0.75rem 1rem;font-size:0.8rem;color:#7c7062;text-align:center;">已显示前 160 条，请输入关键词或字母快速筛选全部 ${results.length} 条。</div>` : '');
+    }
+
+    renderDictDetail(state.dictActiveId);
+  }
+
+  function renderDictDetail(entryId) {
+    const panel = $('#dictDetailPanel');
+    const entry = dictMap.get(entryId);
+    if (!entry) return;
+
+    const inVocab = state.vocab.has(entry.id);
+    const ipa = Morph.wordToClassicalIPA(entry.lemma);
+    const ipaEccl = Morph.wordToEcclesiasticalIPA(entry.lemma);
+    const citations = citationMap.get(entry.id) || [];
+
+    // Paradigm generation
+    let paradigmHtml = '';
+    if (entry.pos === 'n.') {
+      const dec = Morph.declineNoun(entry);
+      if (dec) {
+        paradigmHtml = `<div class="detail-section"><h4>完整名词变格表 (Dēclīnātiō)</h4>${renderNounTableHtml(entry, dec)}</div>`;
+      }
+    } else if (entry.pos === 'adj.') {
+      const dec = Morph.declineAdjective(entry);
+      if (dec) {
+        paradigmHtml = `<div class="detail-section"><h4>完整形容词变格与比较级</h4>${renderAdjTableHtml(entry, dec)}</div>`;
+      }
+    } else if (entry.pos === 'v.') {
+      const conj = Morph.conjugateVerb(entry);
+      if (conj) {
+        const tabs = [
+          { k: 'indAct', lbl: conj.isDeponent ? '陈述异态' : (conj.isSemiDeponent ? '陈述 (半异态)' : (conj.isImpersonal ? '陈述 (无人称)' : '陈述主动')) },
+          ...(conj.indPass ? [{ k: 'indPass', lbl: '陈述被动' }] : []),
+          { k: 'subjAct', lbl: conj.isDeponent ? '虚拟异态' : (conj.isSemiDeponent ? '虚拟 (半异态)' : (conj.isImpersonal ? '虚拟 (无人称)' : '虚拟主动')) },
+          ...(conj.subjPass ? [{ k: 'subjPass', lbl: '虚拟被动' }] : []),
+          { k: 'nonfinite', lbl: '命令/不定/分词' }
+        ];
+        if (!tabs.some((t) => t.k === state.dictVerbTab)) state.dictVerbTab = 'indAct';
+        const tabBar = `<div style="display:flex;flex-wrap:wrap;gap:0.28rem;margin-bottom:0.75rem;">` +
+          tabs.map((t) => `<button class="filter-chip ${state.dictVerbTab === t.k ? 'active' : ''}" data-dict-vtab="${t.k}">${t.lbl}</button>`).join('') +
+          `</div>`;
+        const tableHtml = state.dictVerbTab === 'nonfinite'
+          ? renderVerbNonFiniteHtml(conj)
+          : renderVerbMoodHtml(conj, state.dictVerbTab, tabs.find((t) => t.k === state.dictVerbTab).lbl);
+        paradigmHtml = `<div class="detail-section"><h4>完整动词变位表 (Coniugātiō)</h4>${tabBar}${tableHtml}</div>`;
+      }
+    } else if (entry.forms && Object.keys(entry.forms).length > 0) {
+      paradigmHtml = `
+        <div class="detail-section">
+          <h4>全部屈折与变体形式</h4>
+          <div class="table-wrap"><table class="grammar-table">
+            <thead><tr><th>形式</th><th>语法标注</th></tr></thead>
+            <tbody>${Object.entries(entry.forms).map(([f, lbl]) => `<tr><td class="lat-cell">${escHtml(f)}</td><td>${escHtml(lbl)}</td></tr>`).join('')}</tbody>
+          </table></div>
+        </div>
+      `;
+    }
+
+    panel.innerHTML = `
+      <div class="detail-header">
+        <div>
+          <div class="detail-lemma">
+            ${escHtml(entry.lemma)}
+            <span class="pos-pill" style="vertical-align:middle;font-size:0.8rem;">${escHtml(entry.pos)}</span>
+            ${entry.era ? `<span class="mini-badge mini-badge-era" style="font-size:0.75rem;">${escHtml(entry.era)}</span>` : ''}
+          </div>
+          <div class="detail-parts">${escHtml(entry.parts)}</div>
+          <div class="dual-ipa-grid">
+            <div class="ipa-pill-card ipa-classical">
+              <span class="ipa-pill-label">古典复原读音 (Restitūta)</span>
+              <span class="ipa-pill-val">${escHtml(ipa)}</span>
+            </div>
+            <div class="ipa-pill-card ipa-eccl">
+              <span class="ipa-pill-label">教会拉丁读音 (Ecclēsiastica)</span>
+              <span class="ipa-pill-val">${escHtml(ipaEccl)}</span>
+            </div>
+          </div>
+        </div>
+        <button class="btn ${inVocab ? 'btn-laurel' : 'btn-outline'} btn-sm" data-toggle-vocab="${escHtml(entry.id)}">
+          ${inVocab ? '★ 已在生词本' : '☆ 加入生词本'}
+        </button>
+      </div>
+
+      <div class="detail-section">
+        <h4>中文释义</h4>
+        <p class="detail-zh-main">${escHtml(entry.zh)}</p>
+      </div>
+
+      ${entry.greek ? `
+        <div class="detail-section">
+          <h4>古希腊语词源 (Etymologia Graeca)</h4>
+          <div class="etym-greek-box">
+            <span class="greek-script">${escHtml(entry.greek.form)}</span>
+            <span class="greek-roman">${escHtml(entry.greek.roman)}</span>
+            <span class="greek-type-tag">${escHtml(entry.greek.type)}</span>
+            <div style="margin-top:0.35rem;color:#27445c;">${escHtml(entry.greek.gloss)}</div>
+          </div>
+        </div>
+      ` : ''}
+
+      ${entry.derivatives ? `
+        <div class="detail-section">
+          <h4>跨语言衍生词 (Dērīvāta)</h4>
+          <div class="deriv-box">
+            ${entry.derivatives.en && entry.derivatives.en.length ? `
+              <div style="font-size:0.78rem;font-weight:700;color:#385742;">英语衍生词：</div>
+              <div class="deriv-chips">${entry.derivatives.en.map((d) => `<span class="deriv-chip">${escHtml(d)}</span>`).join('')}</div>
+            ` : ''}
+            ${entry.derivatives.romance ? `<div class="deriv-meta-line"><strong>罗曼语演变：</strong>${escHtml(entry.derivatives.romance)}</div>` : ''}
+            ${entry.derivatives.latin ? `<div class="deriv-meta-line"><strong>拉丁同族词：</strong><span class="lat">${escHtml(entry.derivatives.latin)}</span></div>` : ''}
+          </div>
+        </div>
+      ` : ''}
+
+      ${entry.note ? `
+        <div class="detail-section">
+          <h4>语法与历史注记</h4>
+          <div class="detail-note-box">${escHtml(entry.note)}</div>
+        </div>
+      ` : ''}
+
+      ${paradigmHtml}
+
+      ${citations.length ? `
+        <div class="detail-section">
+          <h4>原著文献真实用例（点击直达语境）</h4>
+          ${citations.map((c) => `
+            <div class="citation-card" data-jump-work="${escHtml(c.workId)}" data-jump-num="${escHtml(c.num)}">
+              <span class="citation-lat">${escHtml(c.latin)}</span>
+              <div class="citation-zh">${escHtml(c.zh)}</div>
+              <div class="citation-src">—— ${escHtml(c.author)}, ${escHtml(c.workTitle)} (§${escHtml(c.num)}) →</div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  /* ========================================================================
+     CLASSICS READER VIEW (句句对应 + Click-to-Lookup)
+     ======================================================================== */
+  function renderClassicsView() {
+    // Update era filter tab counts & active state
+    const eraCounts = {
+      all: WORKS.length,
+      classical: WORKS.filter((w) => w.era === 'classical').length,
+      bible: WORKS.filter((w) => w.era === 'bible').length,
+      medieval: WORKS.filter((w) => w.era === 'medieval').length,
+      hymn: WORKS.filter((w) => w.era === 'hymn').length
+    };
+    const eraNames = {
+      all: `全部时期 (${eraCounts.all})`,
+      classical: `古典时期 · 黄金/白银 (${eraCounts.classical})`,
+      bible: `圣经 · 武加大译本 (${eraCounts.bible})`,
+      medieval: `中世纪拉丁诗歌 (${eraCounts.medieval})`,
+      hymn: `拉丁圣颂 (${eraCounts.hymn})`
+    };
+    $$('#eraFilterBar .era-tab').forEach((btn) => {
+      const era = btn.dataset.era;
+      btn.textContent = eraNames[era] || btn.textContent;
+      btn.classList.toggle('active', era === state.activeEra);
+    });
+
+    const visibleWorks = state.activeEra === 'all' ? WORKS : WORKS.filter((w) => w.era === state.activeEra);
+    if (!visibleWorks.some((w) => w.id === state.activeWorkId) && visibleWorks.length > 0) {
+      state.activeWorkId = visibleWorks[0].id;
+    }
+
+    // Work shelf
+    $('#worksShelf').innerHTML = visibleWorks.map((w) => `
+      <button class="work-card ${w.id === state.activeWorkId ? 'active' : ''}" data-work-id="${escHtml(w.id)}">
+        <div class="work-card-genre">
+          <span class="era-badge era-badge-${escHtml(w.era)}">${escHtml(w.eraLabel)}</span>
+          <span>${escHtml(w.difficulty)}</span>
+        </div>
+        <div class="work-card-title">${escHtml(w.title)}</div>
+        <div class="work-card-zh">${escHtml(w.titleZh)}</div>
+        <div class="work-card-author">${escHtml(w.authorZh)} · ${escHtml(w.date)}</div>
+      </button>
+    `).join('');
+
+    const work = WORKS.find((w) => w.id === state.activeWorkId) || visibleWorks[0];
+    if (!work) return;
+
+    const showMacronsNow = work.preserveOriginal ? true : state.readerMacrons;
+
+    // Header
+    $('#readerHeader').innerHTML = `
+      <h2 class="reader-title-lat">${escHtml(formatDisplayLatin(work.title, showMacronsNow))}</h2>
+      <div class="reader-title-zh">${escHtml(work.titleZh)} · ${escHtml(work.authorZh)}（<span class="lat">${escHtml(work.author)}</span>）</div>
+      <div class="reader-meta-tags">
+        <span class="era-badge era-badge-${escHtml(work.era)}" style="font-size:0.78rem;padding:0.2rem 0.65rem;">${escHtml(work.eraLabel)}</span>
+        <span class="pill-subtle">${escHtml(work.genre)}</span>
+        <span class="pill-subtle">时期：${escHtml(work.date)}</span>
+        <span class="pill-subtle">难度：${escHtml(work.difficulty)}</span>
+        ${work.meterName ? `<span class="pill-subtle">格律：${escHtml(work.meterName)}</span>` : ''}
+        <span class="pill-subtle">共 ${work.sentences.length} 组句句对应</span>
+      </div>
+      <p class="reader-intro">${escHtml(work.intro)}</p>
+      <div class="historical-notice-banner ${work.preserveOriginal ? '' : 'classical-notice'}">
+        <strong>${work.preserveOriginal ? '历史原文保留声明：' : '古典正字声明：'}</strong>
+        <span>${escHtml(work.periodBadge)}</span>
+        ${work.preserveOriginal ? `<button class="grammar-jump-chip" data-jump-grammar="phonology-classical-vs-ecclesiastical">对比古典/教会读音 →</button>` : ''}
+      </div>
+    `;
+
+    // Show macrons toggle ONLY for classical texts (historical texts preserve original unmacronized text!)
+    const macronsWrap = $('#readerMacronsToggleWrap');
+    if (macronsWrap) macronsWrap.style.display = work.preserveOriginal ? 'none' : 'inline-flex';
+
+    // Show scansion toggle only for poetry
+    const scansionWrap = $('#readerScansionToggleWrap');
+    if (scansionWrap) scansionWrap.style.display = work.isPoetry ? 'inline-flex' : 'none';
+
+    // Sentences
+    const container = $('#readerSentences');
+    container.classList.toggle('blur-zh', state.readerBlurZh);
+    const layoutClass = state.readerLayout === 'parallel' ? 'layout-parallel' : 'layout-interlinear';
+
+    container.innerHTML = work.sentences.map((s) => {
+      const isFocused = state.focusedSentenceNum === s.num;
+      return `
+        <article class="sentence-pair ${layoutClass} ${isFocused ? 'focused' : ''}" data-num="${escHtml(s.num)}">
+          <div class="pair-columns">
+            <span class="pair-num" title="句段编号">${escHtml(s.num)}</span>
+            <div>
+              <div class="pair-lat">${tokenizeLatinHtml(s.latin, showMacronsNow)}</div>
+              ${(work.isPoetry && state.readerScansion && s.scansion) ? `<div class="pair-scansion">${escHtml(s.scansion).replace(/\n/g, '<br/>')}</div>` : ''}
+            </div>
+            <div class="pair-zh" title="${state.readerBlurZh ? '点击显示/隐藏译文' : ''}">${escHtml(s.zh).replace(/\n/g, '<br/>')}</div>
+          </div>
+          ${(state.readerNotes && s.note) ? `
+            <div class="pair-note">
+              <span class="pair-note-head">语法与历史注疏：</span>${escHtml(formatDisplayLatin(s.note, showMacronsNow))}
+              ${s.grammarId ? `<button class="grammar-jump-chip" data-jump-grammar="${escHtml(s.grammarId)}">相关语法：${escHtml(s.grammarLabel || '查看章节')} →</button>` : ''}
+            </div>
+          ` : ''}
+        </article>
+      `;
+    }).join('');
+    // Sync dynamic reader toolbar height so sticky Word Inspector never overlaps
+    requestAnimationFrame(() => {
+      const tb = $('.reader-toolbar');
+      if (tb) {
+        document.documentElement.style.setProperty('--reader-toolbar-h', tb.offsetHeight + 'px');
+      }
+    });
+  }
+
+  function inspectClickedWord(rawWord, wordEl) {
+    $$('.lat-word.selected').forEach((el) => el.classList.remove('selected'));
+    if (wordEl) wordEl.classList.add('selected');
+
+    const activeWork = WORKS.find((w) => w.id === state.activeWorkId);
+    const preferEccl = activeWork && activeWork.defaultPron === 'ecclesiastical';
+    const showMacronsNow = (activeWork && activeWork.preserveOriginal) ? true : state.readerMacrons;
+
+    const analysis = Morph.analyzeWord(rawWord, morphIndex, dictMap);
+    const inspector = $('#wordInspector');
+    const body = $('#inspectorBody');
+    inspector.classList.add('mobile-open');
+    inspector.scrollTop = 0;
+    inspector.classList.remove('inspector-flash');
+    void inspector.offsetWidth;
+    inspector.classList.add('inspector-flash');
+    setTimeout(() => inspector.classList.remove('inspector-flash'), 450);
+
+    const ecclLine = `<div class="inspector-ipa" style="color:#5b3463;">${preferEccl ? '★ ' : ''}教会读音：${escHtml(analysis.ipaEccl)}</div>`;
+    const classLine = `<div class="inspector-ipa">${!preferEccl ? '★ ' : ''}古典复原：${escHtml(analysis.ipa)}</div>`;
+
+    let html = `
+      <div class="inspector-token-box">
+        <div class="inspector-clicked-word">${escHtml(formatDisplayLatin(analysis.clean, showMacronsNow))}</div>
+        ${preferEccl ? ecclLine + classLine : classLine + ecclLine}
+        ${analysis.enclitic ? `<div class="inspector-analysis-pill" style="background:#f9ebe9;border-color:#dfbab6;color:#8c231f;">附着词 ${escHtml(analysis.enclitic.suffix)}：${escHtml(analysis.enclitic.meaning)}</div>` : ''}
+        ${analysis.medievalNote ? `<div class="inspector-analysis-pill" style="background:#f2eaf6;border-color:#d7c1e0;color:#5b3463;">${escHtml(analysis.medievalNote)}</div>` : ''}
+        ${analysis.hadJ && activeWork && activeWork.preserveOriginal ? `<div class="inspector-analysis-pill" style="background:#f2eaf6;border-color:#d7c1e0;color:#5b3463;">历史原文拼写含 j（古典作 i）</div>` : ''}
+      </div>
+    `;
+
+    if (analysis.matches.length === 0) {
+      html += `<div class="inspector-entry-card"><p>暂未在索引中匹配到该词，您可前往词典检索相近词干。</p>
+        <button class="btn btn-outline btn-sm" data-open-dict-query="${escHtml(analysis.clean)}">去词典检索 →</button></div>`;
+    } else {
+      html += analysis.matches.map((m) => {
+        const e = m.entry;
+        const inVocab = state.vocab.has(e.id);
+        return `
+          <div class="inspector-entry-card">
+            <div class="inspector-entry-head">
+              <span class="inspector-entry-lemma">${escHtml(e.lemma)} ${e.era ? `<span class="mini-badge mini-badge-era">${escHtml(e.era)}</span>` : ''}</span>
+              <span class="pos-pill">${escHtml(e.pos)}</span>
+            </div>
+            <div class="inspector-entry-parts">${escHtml(e.parts)}</div>
+            <div style="margin-bottom:0.45rem;">
+              ${m.tags.slice(0, 4).map((t) => `<span class="inspector-analysis-pill">${escHtml(t)}</span>`).join('')}
+            </div>
+            <p class="inspector-entry-zh">${escHtml(e.zh)}</p>
+            ${e.greek ? `<div style="font-size:0.78rem;color:#1d4e75;background:#f1f7fb;padding:0.35rem 0.55rem;border-radius:5px;margin-bottom:0.45rem;"><strong>希腊词源（${escHtml(e.greek.type)}）：</strong>${escHtml(e.greek.form)} <em>${escHtml(e.greek.roman)}</em> — ${escHtml(e.greek.gloss)}</div>` : ''}
+            ${e.derivatives && e.derivatives.en ? `<div style="font-size:0.77rem;color:#2e4f38;background:#f3f8f4;padding:0.32rem 0.55rem;border-radius:5px;margin-bottom:0.5rem;"><strong>英语衍生：</strong>${escHtml(e.derivatives.en.slice(0, 6).join(', '))}</div>` : ''}
+            ${e.note ? `<p style="font-size:0.78rem;color:#584e43;margin:0 0 0.6rem;">注：${escHtml(e.note)}</p>` : ''}
+            <div class="inspector-entry-actions">
+              <button class="btn ${inVocab ? 'btn-laurel' : 'btn-outline'} btn-sm" data-toggle-vocab="${escHtml(e.id)}">${inVocab ? '★ 已收藏' : '☆ 生词本'}</button>
+              <button class="btn btn-primary btn-sm" data-open-dict-entry="${escHtml(e.id)}">词典详情与词源 →</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    body.innerHTML = html;
+  }
+
+  /* ========================================================================
+     VOCABULARY NOTEBOOK & FLASHCARDS
+     ======================================================================== */
+  function renderNotebookView() {
+    const entries = Array.from(state.vocab).map((id) => dictMap.get(id)).filter(Boolean);
+    const grid = $('#notebookGrid');
+    const fcStage = $('#flashcardStage');
+
+    if (entries.length === 0) {
+      fcStage.hidden = true;
+      state.flashcardActive = false;
+      grid.innerHTML = `
+        <div style="grid-column:1/-1;text-align:center;padding:3rem 1.5rem;background:#fffdf9;border:1px dashed #c8bba6;border-radius:14px;">
+          <div class="empty-roman">LIBELLUS</div>
+          <p style="color:#584e43;margin-bottom:1.1rem;">你的古典生词本目前为空。你可以在「快速词典」或「经典原著」点击任意单词将其收藏，或一键载入 12 个古典核心高频词。</p>
+          <button class="btn btn-primary" id="emptySeedBtn">载入 12 个古典核心高频词</button>
+        </div>
+      `;
+      const btn = $('#emptySeedBtn');
+      if (btn) btn.addEventListener('click', seedStarterVocab);
+      return;
+    }
+
+    if (state.flashcardActive) {
+      renderFlashcardStage();
+    } else {
+      fcStage.hidden = true;
+    }
+
+    grid.innerHTML = entries.map((e) => `
+      <article class="vocab-card">
+        <div class="dict-row-top">
+          <span class="dict-headword">${escHtml(e.lemma)}</span>
+          <span class="pos-pill">${escHtml(e.pos)}</span>
+        </div>
+        <div class="dict-parts">${escHtml(e.parts)}</div>
+        <div style="font-family:monospace;font-size:0.78rem;color:#385742;">${escHtml(Morph.wordToClassicalIPA(e.lemma))}</div>
+        <p style="margin:0.35rem 0 0.7rem;font-size:0.88rem;color:#1f1a16;">${escHtml(e.zh)}</p>
+        <div style="margin-top:auto;display:flex;gap:0.45rem;">
+          <button class="btn btn-outline btn-sm" data-open-dict-entry="${escHtml(e.id)}">词典详情</button>
+          <button class="btn btn-ghost btn-sm" data-remove-vocab="${escHtml(e.id)}">移除</button>
+        </div>
+      </article>
+    `).join('');
+  }
+
+  function renderFlashcardStage() {
+    const fcStage = $('#flashcardStage');
+    const list = state.flashcardList;
+    if (!list.length) {
+      fcStage.hidden = true;
+      return;
+    }
+    fcStage.hidden = false;
+    const entry = list[state.flashcardIdx % list.length];
+    fcStage.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+        <span style="font-size:0.84rem;color:#7c7062;">闪卡复习 · 第 ${state.flashcardIdx + 1} / ${list.length} 张</span>
+        <button class="btn btn-ghost btn-sm" id="closeFlashcardsBtn">结束复习 ✕</button>
+      </div>
+      <div class="flashcard-face" id="flashcardFace">
+        <div class="flashcard-word">${escHtml(entry.lemma)}</div>
+        <div style="font-family:monospace;color:#385742;font-size:0.86rem;">${escHtml(Morph.wordToClassicalIPA(entry.lemma))}</div>
+        ${state.flashcardFlipped ? `
+          <div class="lat" style="color:#8c231f;font-size:1.05rem;">${escHtml(entry.parts)} · [${escHtml(entry.pos)}]</div>
+          <div style="font-family:'Noto Serif SC',serif;font-size:1.1rem;margin-top:0.3rem;">${escHtml(entry.zh)}</div>
+          ${entry.note ? `<div style="font-size:0.82rem;color:#584e43;">${escHtml(entry.note)}</div>` : ''}
+        ` : `<div style="font-size:0.84rem;color:#7c7062;margin-top:0.5rem;">点击卡片翻转查看主式与中文释义</div>`}
+      </div>
+      <div style="display:flex;justify-content:center;gap:0.65rem;margin-top:1rem;">
+        <button class="btn btn-outline btn-sm" id="fcPrevBtn">← 上一张</button>
+        <button class="btn btn-primary btn-sm" id="fcFlipBtn">${state.flashcardFlipped ? '隐藏释义' : '翻转看释义'}</button>
+        <button class="btn btn-outline btn-sm" id="fcNextBtn">下一张 →</button>
+      </div>
+    `;
+  }
+
+  function seedStarterVocab() {
+    const starter = ['virtus', 'imperium', 'tempus', 'animus', 'ius', 'iulius', 'amo', 'dico', 'fero', 'sequor', 'magnus', 'omnis'];
+    let added = 0;
+    starter.forEach((id) => {
+      if (dictMap.has(id) && !state.vocab.has(id)) {
+        state.vocab.add(id);
+        added++;
+      }
+    });
+    saveSet(LS_VOCAB, state.vocab);
+    updateVocabBadge();
+    showToast(`已载入 ${added} 个古典拉丁核心词汇！`);
+    renderNotebookView();
+  }
+
+  /* ========================================================================
+     GLOBAL QUICK SEARCH MODAL (Ctrl+K / /)
+     ======================================================================== */
+  function openQuickModal() {
+    const modal = $('#quickSearchModal');
+    const inp = $('#modalSearchInput');
+    modal.hidden = false;
+    inp.value = '';
+    renderModalResults('');
+    setTimeout(() => inp.focus(), 30);
+  }
+
+  function closeQuickModal() {
+    $('#quickSearchModal').hidden = true;
+  }
+
+  function renderModalResults(q) {
+    const box = $('#modalSearchResults');
+    const trimmed = (q || '').trim();
+    if (!trimmed) {
+      box.innerHTML = `
+        <div style="padding:0.8rem 0.9rem;color:#7c7062;font-size:0.85rem;">
+          输入任意拉丁词（支持屈折变体如 <span class="lat">virumque</span>、<span class="lat">abūtēre</span>）、中文释义或语法主题（如“虚拟式”、“独立夺格”）。
+        </div>
+      `;
+      return;
+    }
+
+    const { results, morph } = searchDictionary(trimmed, 'all', 'all');
+    const norm = Morph.normalizeQuery(trimmed);
+    const matchingLessons = allLessons.filter((l) =>
+      l.title.includes(trimmed) || Morph.normalizeQuery(l.latinTitle).includes(norm) || l.lead.includes(trimmed)
+    ).slice(0, 4);
+
+    let html = '';
+    if (morph && morph.matches.length > 0) {
+      const m0 = morph.matches[0];
+      html += `<div style="padding:0.5rem 0.85rem;background:#faf3e1;border-radius:6px;margin-bottom:0.35rem;font-size:0.82rem;">
+        <strong>词形还原：</strong><span class="lat">${escHtml(morph.clean)}</span> → <strong>${escHtml(m0.entry.lemma)}</strong>（${escHtml(m0.tags.slice(0, 3).join(' / '))}）
+      </div>`;
+    }
+
+    if (results.length > 0) {
+      html += `<div style="padding:0.3rem 0.85rem;font-size:0.74rem;font-weight:700;color:#7c7062;">词典词条</div>`;
+      html += results.slice(0, 8).map((e) => `
+        <button class="modal-item" data-modal-dict="${escHtml(e.id)}">
+          <div>
+            <strong class="lat" style="font-size:1.08rem;">${escHtml(e.lemma)}</strong>
+            <span class="pos-pill" style="margin-left:0.35rem;">${escHtml(e.pos)}</span>
+            <span style="font-size:0.84rem;color:#584e43;margin-left:0.5rem;">${escHtml(e.zh.slice(0, 44))}</span>
+          </div>
+          <span style="font-size:0.78rem;color:#8c231f;">词典 →</span>
+        </button>
+      `).join('');
+    }
+
+    if (matchingLessons.length > 0) {
+      html += `<div style="padding:0.45rem 0.85rem 0.25rem;font-size:0.74rem;font-weight:700;color:#7c7062;">系统语法专题</div>`;
+      html += matchingLessons.map((l) => `
+        <button class="modal-item" data-modal-lesson="${escHtml(l.id)}">
+          <div>
+            <strong>${escHtml(l.title)}</strong>
+            <span class="lat" style="font-size:0.86rem;color:#7c7062;margin-left:0.4rem;">${escHtml(l.latinTitle)}</span>
+          </div>
+          <span style="font-size:0.78rem;color:#385742;">语法 →</span>
+        </button>
+      `).join('');
+    }
+
+    if (!html) {
+      html = `<div style="padding:1.2rem;text-align:center;color:#7c7062;font-size:0.88rem;">未找到与“${escHtml(trimmed)}”直接匹配的内容。</div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  /* ========================================================================
+     GLOBAL EVENT WIRING
+     ======================================================================== */
+  function bindEvents() {
+    // Top nav & Home pillar cards
+    document.addEventListener('click', (e) => {
+      const navTarget = e.target.closest('[data-nav]');
+      if (navTarget) {
+        e.preventDefault();
+        navigateTo(navTarget.dataset.nav);
+        return;
+      }
+
+      // Vocab toggle button anywhere
+      const vocabBtn = e.target.closest('[data-toggle-vocab]');
+      if (vocabBtn) {
+        const id = vocabBtn.dataset.toggleVocab;
+        toggleVocab(id);
+        if (state.view === 'dictionary') renderDictDetail(state.dictActiveId);
+        if (state.view === 'classics') {
+          const selWord = $('.lat-word.selected');
+          if (selWord) inspectClickedWord(selWord.dataset.word, selWord);
+        }
+        return;
+      }
+
+      // Open dict entry from Inspector or Notebook
+      const openDict = e.target.closest('[data-open-dict-entry]');
+      if (openDict) {
+        navigateTo('dictionary', { entryId: openDict.dataset.openDictEntry });
+        return;
+      }
+      const openDictQ = e.target.closest('[data-open-dict-query]');
+      if (openDictQ) {
+        navigateTo('dictionary', { query: openDictQ.dataset.openDictQuery });
+        return;
+      }
+
+      // Jump to work citation from Dictionary
+      const cite = e.target.closest('[data-jump-work]');
+      if (cite) {
+        navigateTo('classics', { workId: cite.dataset.jumpWork, sentenceNum: cite.dataset.jumpNum });
+        return;
+      }
+
+      // Jump to grammar section from Classics Reader
+      const gJump = e.target.closest('[data-jump-grammar]');
+      if (gJump) {
+        navigateTo('grammar', { lessonId: gJump.dataset.jumpGrammar });
+        return;
+      }
+    });
+
+    // Mobile menu
+    $('#mobileMenuBtn').addEventListener('click', () => {
+      $('.main-nav').classList.toggle('open');
+    });
+
+    // Grammar events
+    $$('[data-grammar-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.grammarTab = btn.dataset.grammarTab;
+        renderGrammarView();
+      });
+    });
+
+    $('#grammarToc').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lesson-id]');
+      if (!btn) return;
+      state.grammarTab = 'lessons';
+      state.activeLessonId = btn.dataset.lessonId;
+      renderGrammarView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    $('#lessonPager').addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-lesson-jump]');
+      if (jump) {
+        state.activeLessonId = jump.dataset.lessonJump;
+        renderGrammarView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (e.target.closest('[data-goto-quiz]')) {
+        state.grammarTab = 'quiz';
+        renderGrammarView();
+      }
+    });
+
+    $('#toggleHighlightEndings').addEventListener('change', (e) => {
+      state.highlightEndings = e.target.checked;
+      $('#lessonArticle').classList.toggle('highlight-endings', state.highlightEndings);
+    });
+
+    $('#toggleGrammarMacrons').addEventListener('change', (e) => {
+      state.grammarMacrons = e.target.checked;
+      renderGrammarLesson();
+    });
+
+    $('#markLessonDoneBtn').addEventListener('click', () => {
+      if (state.doneLessons.has(state.activeLessonId)) {
+        state.doneLessons.delete(state.activeLessonId);
+      } else {
+        state.doneLessons.add(state.activeLessonId);
+        showToast('太棒了！已标记本节语法已掌握');
+      }
+      saveSet(LS_DONE_LESSONS, state.doneLessons);
+      renderGrammarView();
+    });
+
+    // Lab kind switch
+    $$('[data-lab-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.labKind = btn.dataset.labKind;
+        renderInflectionLab();
+      });
+    });
+
+    // Quiz events
+    $('#quizFilters').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-quiz-cat]');
+      if (!b) return;
+      startQuiz(b.dataset.quizCat);
+    });
+
+    $('#quizStage').addEventListener('click', (e) => {
+      const optBtn = e.target.closest('[data-opt-idx]');
+      if (optBtn && !state.quizAnswered) {
+        state.quizAnswered = true;
+        const chosen = Number(optBtn.dataset.optIdx);
+        const q = state.quizQuestions[state.quizIdx];
+        const isCorrect = chosen === q.answer;
+        if (isCorrect) state.quizScore++;
+        $$('.quiz-opt', $('#quizStage')).forEach((b) => {
+          b.disabled = true;
+          const idx = Number(b.dataset.optIdx);
+          if (idx === q.answer) b.classList.add('correct');
+          else if (idx === chosen) b.classList.add('wrong');
+        });
+        const fb = $('#quizFeedback');
+        fb.hidden = false;
+        fb.innerHTML = `
+          <div style="font-weight:700;color:${isCorrect ? '#385742' : '#8c231f'};margin-bottom:0.35rem;">
+            ${isCorrect ? '✓ 回答正确！(Optime!)' : '✕ 回答有误，请看解析：'}
+          </div>
+          <p style="margin:0 0 0.75rem;">${escHtml(q.explanation)}</p>
+          <button class="btn btn-primary btn-sm" id="quizNextBtn">${state.quizIdx + 1 < state.quizQuestions.length ? '下一题 →' : '查看成绩单 →'}</button>
+        `;
+        return;
+      }
+      if (e.target.closest('#quizNextBtn')) {
+        state.quizIdx++;
+        state.quizAnswered = false;
+        renderQuizView();
+      }
+    });
+
+    // Dictionary list & morph chip & verb tab clicks
+    $('#dictResultsList').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-select-entry]');
+      if (!row) return;
+      state.dictActiveId = row.dataset.selectEntry;
+      state.dictVerbTab = 'indAct';
+      $$('.dict-row').forEach((r) => r.classList.toggle('active', r.dataset.selectEntry === state.dictActiveId));
+      renderDictDetail(state.dictActiveId);
+    });
+
+    $('#dictMorphBanner').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-select-entry]');
+      if (!chip) return;
+      state.dictActiveId = chip.dataset.selectEntry;
+      state.dictVerbTab = 'indAct';
+      renderDictionaryView();
+    });
+
+    $('#dictDetailPanel').addEventListener('click', (e) => {
+      const vtab = e.target.closest('[data-dict-vtab]');
+      if (!vtab) return;
+      state.dictVerbTab = vtab.dataset.dictVtab;
+      renderDictDetail(state.dictActiveId);
+    });
+
+    // Classics Reader events
+    $('#eraFilterBar').addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-era]');
+      if (!tab) return;
+      state.activeEra = tab.dataset.era;
+      state.focusedSentenceNum = null;
+      renderClassicsView();
+    });
+
+    $('#worksShelf').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-work-id]');
+      if (!card) return;
+      state.activeWorkId = card.dataset.workId;
+      state.focusedSentenceNum = null;
+      renderClassicsView();
+    });
+
+    $('#layoutParallelBtn').addEventListener('click', () => {
+      state.readerLayout = 'parallel';
+      $('#layoutParallelBtn').classList.add('active');
+      $('#layoutInterlinearBtn').classList.remove('active');
+      renderClassicsView();
+    });
+    $('#layoutInterlinearBtn').addEventListener('click', () => {
+      state.readerLayout = 'interlinear';
+      $('#layoutInterlinearBtn').classList.add('active');
+      $('#layoutParallelBtn').classList.remove('active');
+      renderClassicsView();
+    });
+
+    $('#readerToggleMacrons').addEventListener('change', (e) => {
+      state.readerMacrons = e.target.checked;
+      renderClassicsView();
+    });
+    $('#readerToggleNotes').addEventListener('change', (e) => {
+      state.readerNotes = e.target.checked;
+      renderClassicsView();
+    });
+    $('#readerToggleScansion').addEventListener('change', (e) => {
+      state.readerScansion = e.target.checked;
+      renderClassicsView();
+    });
+    $('#readerToggleBlurZh').addEventListener('change', (e) => {
+      state.readerBlurZh = e.target.checked;
+      $('#readerSentences').classList.toggle('blur-zh', state.readerBlurZh);
+    });
+
+    $('#readerSentences').addEventListener('click', (e) => {
+      const wordEl = e.target.closest('.lat-word');
+      if (wordEl) {
+        const pair = wordEl.closest('.sentence-pair');
+        if (pair) {
+          state.focusedSentenceNum = pair.dataset.num;
+          $$('.sentence-pair.focused').forEach((p) => p.classList.remove('focused'));
+          pair.classList.add('focused');
+        }
+        inspectClickedWord(wordEl.dataset.word, wordEl);
+        return;
+      }
+
+      const zhEl = e.target.closest('.pair-zh');
+      if (zhEl && state.readerBlurZh) {
+        zhEl.classList.toggle('revealed');
+        return;
+      }
+
+      const pair = e.target.closest('.sentence-pair');
+      if (pair) {
+        state.focusedSentenceNum = pair.dataset.num;
+        $$('.sentence-pair.focused').forEach((p) => p.classList.remove('focused'));
+        pair.classList.add('focused');
+      }
+    });
+
+    $('#closeInspectorBtn').addEventListener('click', () => {
+      $('#wordInspector').classList.remove('mobile-open');
+    });
+
+    // Notebook & Flashcards events
+    $('#seedStarterVocabBtn').addEventListener('click', seedStarterVocab);
+    $('#clearVocabBtn').addEventListener('click', () => {
+      if (state.vocab.size === 0) return;
+      state.vocab.clear();
+      saveSet(LS_VOCAB, state.vocab);
+      updateVocabBadge();
+      state.flashcardActive = false;
+      renderNotebookView();
+      showToast('已清空生词本');
+    });
+    $('#startFlashcardsBtn').addEventListener('click', () => {
+      const list = Array.from(state.vocab).map((id) => dictMap.get(id)).filter(Boolean);
+      if (list.length === 0) {
+        showToast('请先添加生词或载入核心高频词！');
+        return;
+      }
+      state.flashcardList = list.sort(() => Math.random() - 0.5);
+      state.flashcardIdx = 0;
+      state.flashcardFlipped = false;
+      state.flashcardActive = true;
+      renderFlashcardStage();
+    });
+
+    $('#notebookGrid').addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-remove-vocab]');
+      if (!rm) return;
+      toggleVocab(rm.dataset.removeVocab);
+      renderNotebookView();
+    });
+
+    $('#flashcardStage').addEventListener('click', (e) => {
+      if (e.target.closest('#closeFlashcardsBtn')) {
+        state.flashcardActive = false;
+        $('#flashcardStage').hidden = true;
+        return;
+      }
+      if (e.target.closest('#flashcardFace') || e.target.closest('#fcFlipBtn')) {
+        state.flashcardFlipped = !state.flashcardFlipped;
+        renderFlashcardStage();
+        return;
+      }
+      if (e.target.closest('#fcNextBtn')) {
+        state.flashcardIdx = (state.flashcardIdx + 1) % state.flashcardList.length;
+        state.flashcardFlipped = false;
+        renderFlashcardStage();
+        return;
+      }
+      if (e.target.closest('#fcPrevBtn')) {
+        state.flashcardIdx = (state.flashcardIdx - 1 + state.flashcardList.length) % state.flashcardList.length;
+        state.flashcardFlipped = false;
+        renderFlashcardStage();
+      }
+    });
+
+    // Quick Search Modal
+    $('#openQuickSearch').addEventListener('click', openQuickModal);
+    $('#quickSearchModal').addEventListener('click', (e) => {
+      if (e.target.id === 'quickSearchModal') closeQuickModal();
+    });
+    $('#modalSearchInput').addEventListener('input', (e) => renderModalResults(e.target.value));
+    $('#modalSearchResults').addEventListener('click', (e) => {
+      const d = e.target.closest('[data-modal-dict]');
+      if (d) {
+        closeQuickModal();
+        navigateTo('dictionary', { entryId: d.dataset.modalDict, query: $('#modalSearchInput').value.trim() });
+        return;
+      }
+      const l = e.target.closest('[data-modal-lesson]');
+      if (l) {
+        closeQuickModal();
+        navigateTo('grammar', { lessonId: l.dataset.modalLesson });
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const modalOpen = !$('#quickSearchModal').hidden;
+      if (e.key === 'Escape' && modalOpen) {
+        closeQuickModal();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openQuickModal();
+        return;
+      }
+      if (e.key === '/' && !modalOpen && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        openQuickModal();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      const tb = $('.reader-toolbar');
+      if (tb && tb.offsetHeight > 0) {
+        document.documentElement.style.setProperty('--reader-toolbar-h', tb.offsetHeight + 'px');
+      }
+    });
+  }
+
+  /* ========================================================================
+     BOOTSTRAP
+     ======================================================================== */
+  function init() {
+    initHome();
+    initDictionaryControls();
+    bindEvents();
+    updateVocabBadge();
+    startQuiz('全部');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

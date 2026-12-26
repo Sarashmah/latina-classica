@@ -1,0 +1,1750 @@
+/* ==========================================================================
+   LATĪNA CLASSICA — Classical Latin Morphological Engine & IPA Transcriber
+   - Strictly Classical Latin: natural macrons (ā ē ī ō ū ȳ), ZERO 'j'
+   - Pre-indexed exact O(1) inflection lookup + live paradigm generator
+   - Classical Restored Pronunciation (Prōnūntiātiō Restitūta) IPA converter
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const MACRON_MAP = {
+    'ā': 'a', 'ē': 'e', 'ī': 'i', 'ō': 'o', 'ū': 'u', 'ȳ': 'y',
+    'Ā': 'A', 'Ē': 'E', 'Ī': 'I', 'Ō': 'O', 'Ū': 'U', 'Ȳ': 'Y',
+    'ă': 'a', 'ĕ': 'e', 'ĭ': 'i', 'ŏ': 'o', 'ŭ': 'u'
+  };
+
+  function stripMacrons(str) {
+    if (!str) return '';
+    return str.replace(/[āēīōūȳĀĒĪŌŪȲăĕĭŏŭ]/g, (ch) => MACRON_MAP[ch] || ch);
+  }
+
+  function normalizeQuery(str) {
+    if (!str) return '';
+    return stripMacrons(str.trim().toLowerCase()).replace(/j/g, 'i');
+  }
+
+  function hasNonClassicalJ(str) {
+    return /[jJ]/.test(str || '');
+  }
+
+  // Words that lexically end in -que / -ne / -ve and should NOT be split as enclitics
+  const LEXICAL_QUE = new Set([
+    'atque', 'neque', 'quoque', 'usque', 'ubique', 'undique', 'utique',
+    'itaque', 'namque', 'quinque', 'quisque', 'quaeque', 'quodque', 'quidque',
+    'quemque', 'quamque', 'quaque', 'quoque', 'cuiusque', 'cuique',
+    'uterque', 'utraque', 'utrumque', 'utriusque', 'utrique', 'plerumque',
+    'denique', 'absque', 'abusque', 'quousque', 'aeque', 'inique', 'oblique',
+    'propinque', 'relique', 'torque', 'coque', 'loque', 'seque'
+  ]);
+  const LEXICAL_NE = new Set([
+    'ne', 'sine', 'bene', 'paene', 'pene', 'plane', 'sane', 'mane', 'fine',
+    'prae', 'tene', 'pone', 'mone', 'cane', 'dane', 'omne', 'humane', 'inane',
+    'commune', 'immune', 'impune', 'iuvene', 'sene', 'homine', 'nomine',
+    'carmine', 'flumine', 'lumine', 'numine', 'agmine', 'crimine', 'limine',
+    'semine', 'gramine', 'fulmine', 'culmine', 'turbine', 'ordine', 'sanguine',
+    'virgine', 'origine', 'imagine', 'ratione', 'natione', 'oratione', 'sermone',
+    'regione', 'legione', 'opinione', 'condicione', 'fortunane', 'catilinae',
+    'aeneane', 'iunone', 'pisone', 'cicerone', 'plutone', 'neptuno', 'leone',
+    'donec', 'tamen', 'nunc', 'famaene'
+  ]);
+  const LEXICAL_VE = new Set([
+    've', 'sive', 'neve', 'seu', 'ave', 'salve', 'cave', 'fave', 'move',
+    'vove', 'solve', 'vive', 'grave', 'breve', 'leve', 'suave', 'nave',
+    'cive', 'nive', 'bove', 'iove', 'iuvare', 'nova', 'nove', 'parve', 'serve',
+    'salve', 'proterve', 'acerve', 'curve', 'fulve', 'saeve', 'laeve', 'divae'
+  ]);
+
+  /* ========================================================================
+     1. CLASSICAL RESTORED PRONUNCIATION (Restitūta) IPA TRANSCRIBER
+     ======================================================================== */
+  const VOWELS = 'aeiouyāēīōūȳ';
+  function isVowel(ch) {
+    return ch && VOWELS.indexOf(ch.toLowerCase()) !== -1;
+  }
+
+  function wordToClassicalIPA(rawWord) {
+    const clean = rawWord.replace(/[^A-Za-zāēīōūȳĀĒĪŌŪȲ]/g, '');
+    if (!clean) return '';
+    let w = clean.toLowerCase();
+
+    // Tokenize into units: vowels/diphthongs vs consonants
+    const diphthongs = new Set(['ae', 'oe', 'au', 'eu']);
+    const units = [];
+    let i = 0;
+
+    while (i < w.length) {
+      const ch = w[i];
+      const next = w[i + 1] || '';
+      const prev = i > 0 ? w[i - 1] : '';
+
+      // Special ui diphthong in cui, huic
+      if ((w === 'cui' || w === 'huic') && ch === 'u' && next === 'i') {
+        units.push({ type: 'V', raw: 'ui', ipa: 'ui̯', long: true });
+        i += 2;
+        continue;
+      }
+
+      // Consonantal i: word-initial before vowel (iam, iūlius, iuppiter)
+      // or intervocalic (maior, cuius, eius, troia)
+      // or after prefix con/ad/in/sub/ab/ob/prō/dē/trā/dis + i + vowel
+      if (ch === 'i' && isVowel(next)) {
+        const isInitialConsI = (i === 0);
+        const isIntervocalic = (i > 0 && isVowel(prev) && !['u', 'q'].includes(prev));
+        const isCompoundConsI = (
+          /^(con|ad|in|sub|ob|ab|dis|trā|prō|dē|re|se)i/.test(w) &&
+          i === w.match(/^(con|ad|in|sub|ob|ab|dis|trā|prō|dē|re|se)/)[0].length &&
+          !/^(ad|in|con|re|de|pro)(iē|ī|ia$)/.test(w) &&
+          /^(coni|adiuv|adiac|iniūr|iniūst|subic|obic|dēic|prōic|conic|trāic|abi|dei)/.test(w)
+        );
+        if (isInitialConsI) {
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          i += 1;
+          continue;
+        }
+        if (isIntervocalic && !/^(pi|di|fi|ti|li|ni|mi|ri|si|ci|vi)i/.test(w.slice(Math.max(0, i - 2)))) {
+          // Classical intervocalic i is geminated /jj/
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          i += 1;
+          continue;
+        }
+        if (isCompoundConsI) {
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          i += 1;
+          continue;
+        }
+      }
+
+      // qu -> kʷ, ngu + vowel -> ŋɡʷ
+      if (ch === 'q' && next === 'u') {
+        units.push({ type: 'C', raw: 'qu', ipa: 'kʷ' });
+        i += 2;
+        continue;
+      }
+      if (ch === 'g' && next === 'u' && prev === 'n' && isVowel(w[i + 2])) {
+        units.push({ type: 'C', raw: 'gu', ipa: 'ɡʷ' });
+        i += 2;
+        continue;
+      }
+
+      // Aspirated Greek digraphs
+      if ((ch === 'c' || ch === 'p' || ch === 't') && next === 'h') {
+        const mapAsp = { c: 'kʰ', p: 'pʰ', t: 'tʰ' };
+        units.push({ type: 'C', raw: ch + 'h', ipa: mapAsp[ch] });
+        i += 2;
+        continue;
+      }
+
+      // Diphthongs
+      if (diphthongs.has(ch + next)) {
+        units.push({ type: 'V', raw: ch + next, ipa: ch + next + '̯', long: true });
+        i += 2;
+        continue;
+      }
+
+      // Single vowels
+      if (isVowel(ch)) {
+        const vMap = {
+          'ā': ['aː', true], 'a': ['a', false],
+          'ē': ['eː', true], 'e': ['ɛ', false],
+          'ī': ['iː', true], 'i': ['ɪ', false],
+          'ō': ['oː', true], 'o': ['ɔ', false],
+          'ū': ['uː', true], 'u': ['ʊ', false],
+          'ȳ': ['yː', true], 'y': ['ʏ', false]
+        };
+        const [ipaV, isLong] = vMap[ch] || [ch, false];
+        units.push({ type: 'V', raw: ch, ipa: ipaV, long: isLong });
+        i += 1;
+        continue;
+      }
+
+      // Double consonants x, z
+      if (ch === 'x') {
+        units.push({ type: 'C', raw: 'k', ipa: 'k' });
+        units.push({ type: 'C', raw: 's', ipa: 's' });
+        i += 1;
+        continue;
+      }
+      if (ch === 'z') {
+        units.push({ type: 'C', raw: 'd', ipa: 'd' });
+        units.push({ type: 'C', raw: 'z', ipa: 'z' });
+        i += 1;
+        continue;
+      }
+
+      // gn -> ŋn
+      if (ch === 'g' && next === 'n') {
+        units.push({ type: 'C', raw: 'g', ipa: 'ŋ' });
+        i += 1;
+        continue;
+      }
+      // n before c/g/q -> ŋ
+      if (ch === 'n' && (next === 'c' || next === 'g' || next === 'q')) {
+        units.push({ type: 'C', raw: 'n', ipa: 'ŋ' });
+        i += 1;
+        continue;
+      }
+
+      const cMap = {
+        c: 'k', g: 'ɡ', v: 'w', h: 'h', r: 'r', s: 's', t: 't',
+        p: 'p', b: 'b', d: 'd', f: 'f', l: 'l', m: 'm', n: 'n', k: 'k'
+      };
+      units.push({ type: 'C', raw: ch, ipa: cMap[ch] || ch });
+      i += 1;
+    }
+
+    // Group units into syllables
+    const vowelIndices = [];
+    units.forEach((u, idx) => {
+      if (u.type === 'V') vowelIndices.push(idx);
+    });
+    if (vowelIndices.length === 0) return '/' + units.map((u) => u.ipa).join('') + '/';
+
+    const muta = new Set(['p', 'b', 't', 'd', 'k', 'ɡ', 'f', 'pʰ', 'tʰ', 'kʰ']);
+    const liquida = new Set(['r', 'l']);
+    const sylStarts = [0];
+
+    for (let v = 0; v < vowelIndices.length - 1; v++) {
+      const v1 = vowelIndices[v];
+      const v2 = vowelIndices[v + 1];
+      const consCount = v2 - v1 - 1;
+      if (consCount === 0) {
+        sylStarts.push(v2);
+      } else if (consCount === 1) {
+        sylStarts.push(v1 + 1);
+      } else if (
+        consCount === 2 &&
+        muta.has(units[v1 + 1].ipa) &&
+        liquida.has(units[v1 + 2].ipa)
+      ) {
+        sylStarts.push(v1 + 1);
+      } else {
+        // Split consonants: at least first goes to coda
+        if (
+          consCount >= 3 &&
+          muta.has(units[v2 - 2].ipa) &&
+          liquida.has(units[v2 - 1].ipa)
+        ) {
+          sylStarts.push(v2 - 2);
+        } else {
+          sylStarts.push(v2 - 1);
+        }
+      }
+    }
+
+    const syllables = [];
+    for (let s = 0; s < sylStarts.length; s++) {
+      const start = sylStarts[s];
+      const end = s + 1 < sylStarts.length ? sylStarts[s + 1] : units.length;
+      const slice = units.slice(start, end);
+      const vUnit = slice.find((u) => u.type === 'V');
+      const vPos = slice.findIndex((u) => u.type === 'V');
+      const hasCoda = vPos < slice.length - 1;
+      const heavy = (vUnit && vUnit.long) || hasCoda;
+      syllables.push({
+        ipa: slice.map((u) => u.ipa).join(''),
+        heavy
+      });
+    }
+
+    // Penultimate stress law
+    let stressIdx = -1;
+    if (syllables.length === 2) {
+      stressIdx = 0;
+    } else if (syllables.length >= 3) {
+      const penult = syllables.length - 2;
+      // Enclitic stress shift for words clearly bearing -que/-ve/-ne
+      if (/(que|ve)$/.test(w) && !LEXICAL_QUE.has(stripMacrons(w)) && !LEXICAL_VE.has(stripMacrons(w))) {
+        stressIdx = penult;
+      } else {
+        stressIdx = syllables[penult].heavy ? penult : penult - 1;
+      }
+    }
+
+    const rendered = syllables.map((s, idx) => (idx === stressIdx ? 'ˈ' : '') + s.ipa).join('.');
+    return '/' + rendered + '/';
+  }
+
+  function toClassicalIPA(text) {
+    if (!text) return '';
+    const tokens = text.split(/\s+/).filter(Boolean);
+    return tokens.map((t) => wordToClassicalIPA(t).replace(/^\/|\/$/g, '')).filter(Boolean).join(' ');
+  }
+
+  /* ========================================================================
+     1B. ECCLESIASTICAL / ROMAN PRONUNCIATION (Prōnūntiātiō Ecclēsiastica)
+     ======================================================================== */
+  const FRONT_VOWELS = new Set(['e', 'ē', 'i', 'ī', 'y', 'ȳ']);
+  function isFrontStart(w, idx) {
+    const ch = w[idx] || '';
+    const nxt = w[idx + 1] || '';
+    if (FRONT_VOWELS.has(ch)) return true;
+    const pair = stripMacrons(ch + nxt);
+    return pair === 'ae' || pair === 'oe';
+  }
+
+  function wordToEcclesiasticalIPA(rawWord) {
+    const clean = (rawWord || '').replace(/[^A-Za-zāēīōūȳĀĒĪŌŪȲ]/g, '');
+    if (!clean) return '';
+    const w = clean.toLowerCase();
+    const wPlain = stripMacrons(w);
+
+    // Special Italianate Ecclesiastical exceptions: mihi / nihil -> /k/
+    if (wPlain === 'mihi' || wPlain === 'michi') return '/ˈmi.ki/';
+    if (wPlain === 'nihil' || wPlain === 'nichil') return '/ˈni.kil/';
+
+    const units = [];
+    let i = 0;
+
+    while (i < w.length) {
+      const ch = w[i];
+      const chP = stripMacrons(ch);
+      const next = w[i + 1] || '';
+      const nextP = stripMacrons(next);
+      const next2 = w[i + 2] || '';
+      const next2P = stripMacrons(next2);
+      const prev = i > 0 ? w[i - 1] : '';
+      const prevP = stripMacrons(prev);
+
+      // cui / huic
+      if ((wPlain === 'cui' || wPlain === 'huic') && chP === 'u' && nextP === 'i') {
+        units.push({ type: 'V', ipa: 'uj', heavy: true });
+        i += 2;
+        continue;
+      }
+
+      // j -> /j/
+      if (chP === 'j') {
+        units.push({ type: 'C', ipa: 'j' });
+        i += 1;
+        continue;
+      }
+
+      // Consonantal i
+      if (chP === 'i' && isVowel(next)) {
+        const isInit = i === 0;
+        const isInter = i > 0 && isVowel(prev) && !['u', 'q'].includes(prevP);
+        if (isInit || isInter) {
+          units.push({ type: 'C', ipa: 'j' });
+          i += 1;
+          continue;
+        }
+      }
+
+      // qu -> kw, ngu + vowel -> ŋɡw
+      if (chP === 'q' && nextP === 'u') {
+        units.push({ type: 'C', ipa: 'k' });
+        units.push({ type: 'C', ipa: 'w' });
+        i += 2;
+        continue;
+      }
+      if (chP === 'g' && nextP === 'u' && prevP === 'n' && isVowel(next2)) {
+        units.push({ type: 'C', ipa: 'ɡ' });
+        units.push({ type: 'C', ipa: 'w' });
+        i += 2;
+        continue;
+      }
+
+      // Ecclesiastical digraphs: ph -> f, ch -> k, th -> t
+      if (chP === 'p' && nextP === 'h') { units.push({ type: 'C', ipa: 'f' }); i += 2; continue; }
+      if (chP === 'c' && nextP === 'h') { units.push({ type: 'C', ipa: 'k' }); i += 2; continue; }
+      if (chP === 't' && nextP === 'h') { units.push({ type: 'C', ipa: 't' }); i += 2; continue; }
+
+      // Silent h (except mihi/nihil already handled)
+      if (chP === 'h') { i += 1; continue; }
+
+      // xc + front vowel -> k.ʃ (e.g., excelsis)
+      if (chP === 'x' && nextP === 'c' && isFrontStart(w, i + 2)) {
+        units.push({ type: 'C', ipa: 'k' });
+        units.push({ type: 'C', ipa: 'ʃ' });
+        i += 2;
+        continue;
+      }
+
+      // sc + front vowel -> ʃ (e.g., scio, descendit)
+      if (chP === 's' && nextP === 'c' && isFrontStart(w, i + 2)) {
+        units.push({ type: 'C', ipa: 'ʃ' });
+        i += 2;
+        continue;
+      }
+
+      // cc + front vowel -> t.tʃ (e.g., ecce)
+      if (chP === 'c' && nextP === 'c' && isFrontStart(w, i + 2)) {
+        units.push({ type: 'C', ipa: 't' });
+        units.push({ type: 'C', ipa: 'tʃ' });
+        i += 2;
+        continue;
+      }
+
+      // c + front vowel -> tʃ (e.g., caelum, Cicero, pace)
+      if (chP === 'c' && isFrontStart(w, i + 1)) {
+        units.push({ type: 'C', ipa: 'tʃ' });
+        i += 1;
+        continue;
+      }
+
+      // g + front vowel -> dʒ (e.g., gens, regina, angeli)
+      if (chP === 'g' && isFrontStart(w, i + 1)) {
+        units.push({ type: 'C', ipa: 'dʒ' });
+        i += 1;
+        continue;
+      }
+
+      // gn -> palatal nasal ɲ (e.g., Agnus, magnus)
+      if (chP === 'g' && nextP === 'n') {
+        units.push({ type: 'C', ipa: 'ɲ' });
+        i += 2;
+        continue;
+      }
+
+      // ti + vowel (not preceded by s/t/x, not stressed ī as in totīus) -> tsi
+      if (chP === 't' && next === 'i' && isVowel(next2) && !['s', 't', 'x'].includes(prevP) && i > 0) {
+        units.push({ type: 'C', ipa: 'ts' });
+        i += 1;
+        continue;
+      }
+
+      // ae / oe monophthongized to /e/
+      if ((chP === 'a' || chP === 'o') && nextP === 'e') {
+        units.push({ type: 'V', ipa: 'e', heavy: true });
+        i += 2;
+        continue;
+      }
+      // au / eu diphthongs preserved
+      if ((chP === 'a' || chP === 'e') && nextP === 'u') {
+        units.push({ type: 'V', ipa: chP + 'u̯', heavy: true });
+        i += 2;
+        continue;
+      }
+
+      // Single vowels (ecclesiastical neutralizes phonemic length, keeps classical stress weight)
+      if (isVowel(ch)) {
+        const isLong = /[āēīōūȳ]/.test(ch);
+        const vMap = { a: 'a', e: 'e', i: 'i', o: 'o', u: 'u', y: 'i' };
+        units.push({ type: 'V', ipa: vMap[chP] || chP, heavy: isLong });
+        i += 1;
+        continue;
+      }
+
+      // x -> ks, z -> dz
+      if (chP === 'x') { units.push({ type: 'C', ipa: 'k' }); units.push({ type: 'C', ipa: 's' }); i += 1; continue; }
+      if (chP === 'z') { units.push({ type: 'C', ipa: 'dz' }); i += 1; continue; }
+
+      // Intervocalic s -> z (common Italianate ecclesiastical usage)
+      if (chP === 's' && isVowel(prev) && isVowel(next)) {
+        units.push({ type: 'C', ipa: 'z' });
+        i += 1;
+        continue;
+      }
+
+      // v -> /v/ (labiodental!)
+      const cMap = {
+        c: 'k', g: 'ɡ', v: 'v', r: 'r', s: 's', t: 't',
+        p: 'p', b: 'b', d: 'd', f: 'f', l: 'l', m: 'm', n: 'n', k: 'k'
+      };
+      units.push({ type: 'C', ipa: cMap[chP] || chP });
+      i += 1;
+    }
+
+    const vowelIndices = [];
+    units.forEach((u, idx) => { if (u.type === 'V') vowelIndices.push(idx); });
+    if (vowelIndices.length === 0) return '/' + units.map((u) => u.ipa).join('') + '/';
+
+    const muta = new Set(['p', 'b', 't', 'd', 'k', 'ɡ', 'f']);
+    const liquida = new Set(['r', 'l']);
+    const sylStarts = [0];
+    for (let v = 0; v < vowelIndices.length - 1; v++) {
+      const v1 = vowelIndices[v];
+      const v2 = vowelIndices[v + 1];
+      const consCount = v2 - v1 - 1;
+      if (consCount === 0) sylStarts.push(v2);
+      else if (consCount === 1) sylStarts.push(v1 + 1);
+      else if (consCount === 2 && muta.has(units[v1 + 1].ipa) && liquida.has(units[v1 + 2].ipa)) sylStarts.push(v1 + 1);
+      else sylStarts.push(v2 - 1);
+    }
+
+    const syllables = [];
+    for (let s = 0; s < sylStarts.length; s++) {
+      const start = sylStarts[s];
+      const end = s + 1 < sylStarts.length ? sylStarts[s + 1] : units.length;
+      const slice = units.slice(start, end);
+      const vUnit = slice.find((u) => u.type === 'V');
+      const vPos = slice.findIndex((u) => u.type === 'V');
+      const hasCoda = vPos < slice.length - 1;
+      syllables.push({
+        ipa: slice.map((u) => u.ipa).join(''),
+        heavy: (vUnit && vUnit.heavy) || hasCoda
+      });
+    }
+
+    let stressIdx = -1;
+    if (syllables.length === 2) stressIdx = 0;
+    else if (syllables.length >= 3) {
+      const penult = syllables.length - 2;
+      if (/(que|ve)$/.test(wPlain) && !LEXICAL_QUE.has(wPlain) && !LEXICAL_VE.has(wPlain)) stressIdx = penult;
+      else stressIdx = syllables[penult].heavy ? penult : penult - 1;
+    }
+
+    return '/' + syllables.map((s, idx) => (idx === stressIdx ? 'ˈ' : '') + s.ipa).join('.') + '/';
+  }
+
+  function toEcclesiasticalIPA(text) {
+    if (!text) return '';
+    const tokens = text.split(/\s+/).filter(Boolean);
+    return tokens.map((t) => wordToEcclesiasticalIPA(t).replace(/^\/|\/$/g, '')).filter(Boolean).join(' ');
+  }
+
+  function explainPronunciationDiffs(rawText) {
+    const t = (rawText || '').toLowerCase();
+    const tPlain = stripMacrons(t);
+    const diffs = [];
+    if (/[āēīōūȳ]/.test(t)) diffs.push('自然长元音：古典严格区分长短音（如 /aː/ vs /a/），教会拉丁语基本不再区分元音长短。');
+    if (/(^|[^s])c(e|ē|i|ī|y|ȳ|ae|oe)/.test(t)) diffs.push('c + 前元音 (e/i/ae/oe)：古典恒发硬音 /k/，教会腭化为 /tʃ/（如 Cicerō, caelum）。');
+    if (/sc(e|ē|i|ī|ae|oe)/.test(t)) diffs.push('sc + 前元音：古典读 /sk/，教会读 /ʃ/（如 sciō, dēscendit）。');
+    if (/xc(e|ē|i|ī|ae|oe)/.test(t)) diffs.push('xc + 前元音：古典读 /ksk/，教会读 /kʃ/（如 excelsīs）。');
+    if (/g(e|ē|i|ī|y|ȳ|ae|oe)/.test(t)) diffs.push('g + 前元音：古典恒发硬音 /ɡ/，教会腭化为 /dʒ/（如 gēns, rēgīna, angelus）。');
+    if (/gn/.test(tPlain)) diffs.push('gn 组合：古典读 /ŋn/，教会读意大利式腭鼻音 /ɲ/（如 Agnus, magnus）。');
+    if (/[^stx]ti[aeiouāēīōū]/.test(t)) diffs.push('ti + 元音：古典保持 /ti/，教会塞擦化为 /tsi/（如 grātia, ōrātiō）。');
+    if (/(ae|oe)/.test(tPlain)) diffs.push('ae / oe：古典读双元音 /ae̯, oe̯/，教会单元音化为 /e/（如 Caesar, caelum）。');
+    if (/v/.test(tPlain)) diffs.push('字母 v：古典发半元音 /w/，教会发唇齿浊擦音 /v/（如 vēnī, vīta）。');
+    if (/ph/.test(tPlain)) diffs.push('ph（希腊借词）：古典读送气清塞音 /pʰ/，教会读擦音 /f/（如 philosophia）。');
+    if (/\b(mihi|michi|nihil|nichil)\b/.test(tPlain)) diffs.push('mihi / nihil：古典 h 轻吐气，罗马教会习惯将中间 h 读作 /k/（/ˈmi.ki/, /ˈni.kil/）。');
+    else if (/h/.test(tPlain) && !/(ph|ch|th)/.test(tPlain)) diffs.push('字母 h：古典发轻送气 /h/，教会拉丁语几乎完全静音。');
+    if (/[aeiouāēīōū]s[aeiouāēīōū]/.test(t)) diffs.push('两元音间 s：古典恒清音 /s/，教会多浊化为 /z/（如 rosa, miserēre）。');
+    if (/j/.test(tPlain)) diffs.push('字母 j：古典拉丁语无 j（写作 i），教会/后世文本常以 j 标示半元音 /j/。');
+    return diffs;
+  }
+
+  /* ========================================================================
+     2. NOUN DECLENSION GENERATOR (Declensions I - V + Irregulars)
+     ======================================================================== */
+  const IRREGULAR_NOUNS = {
+    'vis': {
+      sg: ['vīs', '(vīs)', '(vī)', 'vim', 'vī', 'vīs'],
+      pl: ['vīrēs', 'vīrium', 'vīribus', 'vīrēs', 'vīribus', 'vīrēs']
+    },
+    'domus': {
+      sg: ['domus', 'domūs', 'domuī', 'domum', 'domō', 'domus'],
+      pl: ['domūs', 'domuum', 'domibus', 'domōs', 'domibus', 'domūs'],
+      extra: [
+        { form: 'domī', label: '方位格 (在家)' },
+        { form: 'domū', label: '单数夺格 (变体)' },
+        { form: 'domōrum', label: '复数属格 (变体)' },
+        { form: 'domūs', label: '复数宾格 (变体)' }
+      ]
+    },
+    'deus': {
+      sg: ['deus', 'deī', 'deō', 'deum', 'deō', 'deus'],
+      pl: ['dī', 'deōrum', 'dīs', 'deōs', 'dīs', 'dī'],
+      extra: [
+        { form: 'diī', label: '复数主格 (变体)' },
+        { form: 'deī', label: '复数主格 (变体)' },
+        { form: 'deum', label: '复数属格 (诗歌)' },
+        { form: 'diīs', label: '复数与/夺格 (变体)' },
+        { form: 'deīs', label: '复数与/夺格 (变体)' }
+      ]
+    },
+    'caelum': {
+      sg: ['caelum', 'caelī', 'caelō', 'caelum', 'caelō', 'caelum'],
+      pl: ['caelī', 'caelōrum', 'caelīs', 'caelōs', 'caelīs', 'caelī'],
+      extra: [{ form: 'caelī', label: '复数主格 (异类阳性复数，非 caela)' }]
+    },
+    'locus': {
+      sg: ['locus', 'locī', 'locō', 'locum', 'locō', 'loce'],
+      pl: ['loca / locī', 'locōrum', 'locīs', 'loca / locōs', 'locīs', 'loca / locī'],
+      extra: [
+        { form: 'loca', label: '复数主/宾格 (中性，地域/处所)' },
+        { form: 'locī', label: '复数主格 (阳性，书卷段落)' }
+      ]
+    },
+    'iocus': {
+      sg: ['iocus', 'iocī', 'iocō', 'iocum', 'iocō', 'ioce'],
+      pl: ['iocī / ioca', 'iocōrum', 'iocīs', 'iocōs / ioca', 'iocīs', 'iocī / ioca']
+    },
+    'pelagus': {
+      sg: ['pelagus', 'pelagī', 'pelagō', 'pelagus', 'pelagō', 'pelagus'],
+      pl: ['pelagē', '—', '—', 'pelagē', '—', 'pelagē'],
+      extra: [{ form: 'pelagē', label: '复数主/宾格 (希腊式中性复数)' }]
+    },
+    'vulgus': {
+      sg: ['vulgus', 'vulgī', 'vulgō', 'vulgus', 'vulgō', 'vulgus'],
+      pl: ['—', '—', '—', '—', '—', '—']
+    },
+    'chaos': {
+      sg: ['Chaos', '(Chaī)', '—', 'Chaos', 'Chaō', 'Chaos'],
+      pl: ['—', '—', '—', '—', '—', '—']
+    },
+    'cor': {
+      sg: ['cor', 'cordis', 'cordī', 'cor', 'corde', 'cor'],
+      pl: ['corda', '—', 'cordibus', 'corda', 'cordibus', 'corda'],
+      extra: [{ form: 'cordium', label: '复数属格 (晚期/罕见)' }]
+    },
+    'respublica': {
+      sg: ['rēspūblica', 'reīpūblicae', 'reīpūblicae', 'rempūblicam', 'rēpūblicā', 'rēspūblica'],
+      pl: ['rēspūblicae', 'rērumpūblicārum', 'rēbuspūblicīs', 'rēspūblicās', 'rēbuspūblicīs', 'rēspūblicae']
+    },
+    'requies': {
+      sg: ['requiēs', 'requiētis / requiēī', 'requiētī', 'requiem / requiētem', 'requiē / requiēte', 'requiēs'],
+      pl: ['—', '—', '—', '—', '—', '—']
+    },
+    'spes': {
+      sg: ['spēs', 'speī', 'speī', 'spem', 'spē', 'spēs'],
+      pl: ['spēs', '—', '—', 'spēs', '—', 'spēs']
+    },
+    'iuppiter': {
+      sg: ['Iuppiter', 'Iovis', 'Iovī', 'Iovem', 'Iove', 'Iuppiter'],
+      pl: ['—', '—', '—', '—', '—', '—']
+    },
+    'nemo': {
+      sg: ['nēmō', 'nūllīus', 'nēminī', 'nēminem', 'nūllō', 'nēmō'],
+      pl: ['—', '—', '—', '—', '—', '—']
+    },
+    'nihil': {
+      sg: ['nihil', 'nūllīus reī', 'nūllī reī', 'nihil', 'nūllā rē', 'nihil'],
+      pl: ['—', '—', '—', '—', '—', '—'],
+      extra: [{ form: 'nīl', label: '诗歌缩合形 (主/宾格)' }]
+    },
+    'iter': {
+      sg: ['iter', 'itineris', 'itinerī', 'iter', 'itinere', 'iter'],
+      pl: ['itinera', 'itinerum', 'itineribus', 'itinera', 'itineribus', 'itinera']
+    },
+    'senex': {
+      sg: ['senex', 'senis', 'senī', 'senem', 'sene', 'senex'],
+      pl: ['senēs', 'senum', 'senibus', 'senēs', 'senibus', 'senēs']
+    }
+  };
+
+  const FIRST_DECL_ABUS = new Set(['filia', 'dea', 'liberta', 'equa', 'mula', 'famula', 'nata']);
+  const FOURTH_DECL_UBUS = new Set(['arcus', 'artus', 'lacus', 'partus', 'portus', 'quercus', 'specus', 'tribus', 'veru']);
+
+  function makePart(stem, end) {
+    return { text: stem + end, html: stem + '<span class="end">' + end + '</span>' };
+  }
+  function makeRaw(form) {
+    return { text: form, html: form };
+  }
+
+  function declineNoun(entry) {
+    if (!entry || entry.pos !== 'n.') return null;
+    const key = normalizeQuery(entry.lemma);
+    if (IRREGULAR_NOUNS[key]) {
+      const ir = IRREGULAR_NOUNS[key];
+      return {
+        cases: ['主格 Nom.', '属格 Gen.', '与格 Dat.', '宾格 Acc.', '夺格 Abl.', '呼格 Voc.'],
+        sg: ir.sg.map(makeRaw),
+        pl: ir.pl.map(makeRaw),
+        extra: ir.extra || []
+      };
+    }
+
+    const d = entry.decl;
+    if (!d || !entry.stem) return null;
+    const s = entry.stem;
+    const nom = entry.lemma;
+    const nomPlain = stripMacrons(nom).toLowerCase();
+    const plOnly = !!entry.plOnly;
+    const sgOnly = !!entry.sgOnly;
+    let sg = [];
+    let pl = [];
+
+    if (d === '1') {
+      // Greek 1st declension (-ās, -ēs, -ē) vs standard Latin -a
+      if (!plOnly && nomPlain.endsWith('as')) {
+        sg = [makePart(s, 'ās'), makePart(s, 'ae'), makePart(s, 'ae'), makeRaw(s + 'ān / ' + s + 'am'), makePart(s, 'ā'), makePart(s, 'ā')];
+      } else if (!plOnly && nomPlain.endsWith('es')) {
+        sg = [makePart(s, 'ēs'), makePart(s, 'ae'), makePart(s, 'ae'), makeRaw(s + 'ēn / ' + s + 'am'), makeRaw(s + 'ē / ' + s + 'ā'), makeRaw(s + 'ē / ' + s + 'ā')];
+      } else if (!plOnly && nomPlain.endsWith('e')) {
+        sg = [makePart(s, 'ē'), makePart(s, 'ēs'), makePart(s, 'ae'), makePart(s, 'ēn'), makePart(s, 'ē'), makePart(s, 'ē')];
+      } else {
+        sg = [makePart(s, 'a'), makePart(s, 'ae'), makePart(s, 'ae'), makePart(s, 'am'), makePart(s, 'ā'), makePart(s, 'a')];
+      }
+      const datAblPl = (entry.datAblPlAbus || FIRST_DECL_ABUS.has(key)) ? makePart(s, 'ābus') : makePart(s, 'īs');
+      pl = [makePart(s, 'ae'), makePart(s, 'ārum'), datAblPl, makePart(s, 'ās'), datAblPl, makePart(s, 'ae')];
+    } else if (d === '2') {
+      const isProper = /^[A-ZĀĒĪŌŪ]/.test(nom);
+      const isContractedIusVoc = nomPlain.endsWith('ius') && (isProper || key === 'filius' || key === 'genius');
+      let voc;
+      if (isContractedIusVoc) voc = makePart(s.slice(0, -1), 'ī');
+      else if (nomPlain.endsWith('us') || nomPlain.endsWith('os')) voc = makePart(s, 'e');
+      else voc = makeRaw(nom);
+      const accSg = (!plOnly && nomPlain.endsWith('os')) ? makeRaw(s + 'on / ' + s + 'um') : makePart(s, 'um');
+      sg = [makeRaw(nom), makePart(s, 'ī'), makePart(s, 'ō'), accSg, makePart(s, 'ō'), voc];
+      pl = [makePart(s, 'ī'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'ōs'), makePart(s, 'īs'), makePart(s, 'ī')];
+    } else if (d === '2n') {
+      sg = [makePart(s, 'um'), makePart(s, 'ī'), makePart(s, 'ō'), makePart(s, 'um'), makePart(s, 'ō'), makePart(s, 'um')];
+      pl = [makePart(s, 'a'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'a'), makePart(s, 'īs'), makePart(s, 'a')];
+    } else if (d === '3') {
+      const accSg = entry.greekAccA ? makeRaw(s + 'a / ' + s + 'em') : makePart(s, 'em');
+      sg = [makeRaw(nom), makePart(s, 'is'), makePart(s, 'ī'), accSg, makePart(s, 'e'), makeRaw(nom)];
+      pl = [makePart(s, 'ēs'), makePart(s, 'um'), makePart(s, 'ibus'), makePart(s, 'ēs'), makePart(s, 'ibus'), makePart(s, 'ēs')];
+    } else if (d === '3i') {
+      const accSg = entry.pureIStem ? makeRaw(s + 'im / ' + s + 'em') : makePart(s, 'em');
+      const ablSg = entry.pureIStem ? makeRaw(s + 'ī / ' + s + 'e') : makePart(s, 'e');
+      sg = [makeRaw(nom), makePart(s, 'is'), makePart(s, 'ī'), accSg, ablSg, makeRaw(nom)];
+      pl = [makePart(s, 'ēs'), makePart(s, 'ium'), makePart(s, 'ibus'), makePart(s, 'ēs'), makePart(s, 'ibus'), makePart(s, 'ēs')];
+    } else if (d === '3n') {
+      sg = [makeRaw(nom), makePart(s, 'is'), makePart(s, 'ī'), makeRaw(nom), makePart(s, 'e'), makeRaw(nom)];
+      pl = [makePart(s, 'a'), makePart(s, 'um'), makePart(s, 'ibus'), makePart(s, 'a'), makePart(s, 'ibus'), makePart(s, 'a')];
+    } else if (d === '3ni') {
+      sg = [makeRaw(nom), makePart(s, 'is'), makePart(s, 'ī'), makeRaw(nom), makePart(s, 'ī'), makeRaw(nom)];
+      pl = [makePart(s, 'ia'), makePart(s, 'ium'), makePart(s, 'ibus'), makePart(s, 'ia'), makePart(s, 'ibus'), makePart(s, 'ia')];
+    } else if (d === '4') {
+      const datAblPl = (entry.datAblPlUbus || FOURTH_DECL_UBUS.has(key))
+        ? (key === 'portus' ? makeRaw(s + 'ubus / ' + s + 'ibus') : makePart(s, 'ubus'))
+        : makePart(s, 'ibus');
+      sg = [makePart(s, 'us'), makePart(s, 'ūs'), makePart(s, 'uī'), makePart(s, 'um'), makePart(s, 'ū'), makePart(s, 'us')];
+      pl = [makePart(s, 'ūs'), makePart(s, 'uum'), datAblPl, makePart(s, 'ūs'), datAblPl, makePart(s, 'ūs')];
+    } else if (d === '4n') {
+      const datAblPl = (entry.datAblPlUbus || FOURTH_DECL_UBUS.has(key)) ? makePart(s, 'ubus') : makePart(s, 'ibus');
+      sg = [makePart(s, 'ū'), makePart(s, 'ūs'), makePart(s, 'ū'), makePart(s, 'ū'), makePart(s, 'ū'), makePart(s, 'ū')];
+      pl = [makePart(s, 'ua'), makePart(s, 'uum'), datAblPl, makePart(s, 'ua'), datAblPl, makePart(s, 'ua')];
+    } else if (d === '5') {
+      const endsWithVowel = isVowel(s.slice(-1));
+      const genEnd = endsWithVowel ? 'ēī' : 'eī';
+      sg = [makePart(s, 'ēs'), makePart(s, genEnd), makePart(s, genEnd), makePart(s, 'em'), makePart(s, 'ē'), makePart(s, 'ēs')];
+      if (entry.noObliquePl) {
+        pl = [makePart(s, 'ēs'), makeRaw('—'), makeRaw('—'), makePart(s, 'ēs'), makeRaw('—'), makePart(s, 'ēs')];
+      } else {
+        pl = [makePart(s, 'ēs'), makePart(s, 'ērum'), makePart(s, 'ēbus'), makePart(s, 'ēs'), makePart(s, 'ēbus'), makePart(s, 'ēs')];
+      }
+    } else {
+      return null;
+    }
+
+    if (plOnly) sg = sg.map(() => makeRaw('—'));
+    if (sgOnly) pl = pl.map(() => makeRaw('—'));
+
+    return {
+      cases: ['主格 Nom.', '属格 Gen.', '与格 Dat.', '宾格 Acc.', '夺格 Abl.', '呼格 Voc.'],
+      sg,
+      pl,
+      extra: entry.extraForms || []
+    };
+  }
+
+  /* ========================================================================
+     3. ADJECTIVE DECLENSION & COMPARISON GENERATOR
+     ======================================================================== */
+  function declineAdjective(entry) {
+    if (!entry || entry.pos !== 'adj.' || !entry.adjType || !entry.stem) return null;
+    const s = entry.stem;
+    const t = entry.adjType; // '12', '12er', '12pronom', '3-2', '3-1', '3-3', '3comp'
+    const plain = stripMacrons(entry.lemma).toLowerCase();
+    const cases = ['主格 Nom.', '属格 Gen.', '与格 Dat.', '宾格 Acc.', '夺格 Abl.'];
+
+    let sg = { m: [], f: [], n: [] };
+    let pl = { m: [], f: [], n: [] };
+
+    if (t === '12' || t === '12er' || t === '12pronom') {
+      const nomM = (t === '12er' || (t === '12pronom' && plain.endsWith('er'))) ? makeRaw(entry.lemma) : makePart(s, 'us');
+      const nomN = plain === 'alius' ? makeRaw('aliud') : makePart(s, 'um');
+      const genS = t === '12pronom' ? (plain === 'alius' ? makeRaw('alterīus / alīus') : makePart(s, 'īus')) : null;
+      const datS = t === '12pronom' ? makePart(s, 'ī') : null;
+
+      sg.m = [nomM, genS || makePart(s, 'ī'), datS || makePart(s, 'ō'), makePart(s, 'um'), makePart(s, 'ō')];
+      sg.f = [makePart(s, 'a'), genS || makePart(s, 'ae'), datS || makePart(s, 'ae'), makePart(s, 'am'), makePart(s, 'ā')];
+      sg.n = [nomN, genS || makePart(s, 'ī'), datS || makePart(s, 'ō'), nomN, makePart(s, 'ō')];
+
+      pl.m = [makePart(s, 'ī'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'ōs'), makePart(s, 'īs')];
+      pl.f = [makePart(s, 'ae'), makePart(s, 'ārum'), makePart(s, 'īs'), makePart(s, 'ās'), makePart(s, 'īs')];
+      pl.n = [makePart(s, 'a'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'a'), makePart(s, 'īs')];
+    } else if (t === '3-2' || t === '3-1' || t === '3-3') {
+      const nomM = t === '3-2' ? makePart(s, 'is') : makeRaw(entry.lemma);
+      const nomF = t === '3-1' ? makeRaw(entry.lemma) : makePart(s, 'is');
+      const nomN = t === '3-1' ? makeRaw(entry.lemma) : makePart(s, 'e');
+      const isConsStem = !!entry.consStem;
+      const ablSg = (isConsStem && !entry.ablSgI) ? makePart(s, 'e') : makePart(s, 'ī');
+      const genPl = isConsStem ? makePart(s, 'um') : makePart(s, 'ium');
+      const neutPl = entry.noNeutPl
+        ? makeRaw('—')
+        : (entry.neutPlA ? makeRaw(s + 'a / ' + s + 'ia') : (isConsStem ? makePart(s, 'a') : makePart(s, 'ia')));
+
+      sg.m = [nomM, makePart(s, 'is'), makePart(s, 'ī'), makePart(s, 'em'), ablSg];
+      sg.f = [nomF, makePart(s, 'is'), makePart(s, 'ī'), makePart(s, 'em'), ablSg];
+      sg.n = [nomN, makePart(s, 'is'), makePart(s, 'ī'), nomN, ablSg];
+
+      pl.m = [makePart(s, 'ēs'), genPl, makePart(s, 'ibus'), makePart(s, 'ēs'), makePart(s, 'ibus')];
+      pl.f = pl.m;
+      pl.n = [neutPl, genPl, makePart(s, 'ibus'), neutPl, makePart(s, 'ibus')];
+    } else if (t === '3comp') {
+      // Comparative adjective (consonant stem)
+      const base = s.replace(/ōr$/, 'or');
+      const neut = s.replace(/ōr$/, 'us');
+      sg.m = [makeRaw(base), makePart(s, 'is'), makePart(s, 'ī'), makePart(s, 'em'), makePart(s, 'e')];
+      sg.f = sg.m;
+      sg.n = [makeRaw(neut), makePart(s, 'is'), makePart(s, 'ī'), makeRaw(neut), makePart(s, 'e')];
+      pl.m = [makePart(s, 'ēs'), makePart(s, 'um'), makePart(s, 'ibus'), makePart(s, 'ēs'), makePart(s, 'ibus')];
+      pl.f = pl.m;
+      pl.n = [makePart(s, 'a'), makePart(s, 'um'), makePart(s, 'ibus'), makePart(s, 'a'), makePart(s, 'ibus')];
+    } else {
+      return null;
+    }
+
+    if (entry.plOnly) {
+      sg.m = sg.m.map(() => makeRaw('—'));
+      sg.f = sg.f.map(() => makeRaw('—'));
+      sg.n = sg.n.map(() => makeRaw('—'));
+    }
+
+    // Comparison & Adverb
+    let comp = entry.comp || null;
+    let sup = entry.sup || null;
+    let adv = entry.adv || null;
+    const sPlain = stripMacrons(s).toLowerCase();
+    if (!comp && t !== '12pronom' && t !== '3comp' && !entry.noComp) {
+      if (t === '12' && /[eiu]$/.test(sPlain) && !sPlain.endsWith('qu')) {
+        // Classical periphrastic comparison for -eus, -ius, -uus stems
+        comp = 'magis ' + entry.lemma;
+        sup = 'maximē ' + entry.lemma;
+      } else if (/(dic|fic|vol)$/.test(sPlain)) {
+        comp = s + 'entior, ' + s + 'entius';
+        sup = s + 'entissimus, -a, -um';
+      } else {
+        comp = s + 'ior, ' + s + 'ius';
+        if (t === '12er' || t === '3-3') {
+          sup = entry.lemma + 'rimus, -a, -um';
+        } else if (['facilis', 'difficilis', 'similis', 'dissimilis', 'humilis', 'gracilis'].includes(plain)) {
+          sup = s + 'limus, -a, -um';
+        } else {
+          sup = s + 'issimus, -a, -um';
+        }
+      }
+    }
+    if (!adv && !entry.noAdv && t !== '12pronom' && t !== '3comp' && !entry.noComp) {
+      if (t === '12' || t === '12er') adv = s + 'ē';
+      else if (s.endsWith('nt')) adv = s + 'er';
+      else if (plain === 'audax') adv = 'audācter';
+      else adv = s + 'iter';
+    }
+    if (adv === '—') adv = null;
+
+    return { cases, sg, pl, comp, sup, adv };
+  }
+
+  /* ========================================================================
+     4. VERB CONJUGATION GENERATOR (I–IV, III-io, Deponents, Irregulars)
+     ======================================================================== */
+  const IRREGULAR_VERBS = {
+    'sum': {
+      indAct: {
+        pres: ['sum', 'es', 'est', 'sumus', 'estis', 'sunt'],
+        impf: ['eram', 'erās', 'erat', 'erāmus', 'erātis', 'erant'],
+        fut:  ['erō', 'eris', 'erit', 'erimus', 'eritis', 'erunt'],
+        perf: ['fuī', 'fuistī', 'fuit', 'fuimus', 'fuistis', 'fuērunt'],
+        plup: ['fueram', 'fuerās', 'fuerat', 'fuerāmus', 'fuerātis', 'fuerant'],
+        futp: ['fuerō', 'fueris', 'fuerit', 'fuerimus', 'fueritis', 'fuerint']
+      },
+      subjAct: {
+        pres: ['sim', 'sīs', 'sit', 'sīmus', 'sītis', 'sint'],
+        impf: ['essem', 'essēs', 'esset', 'essēmus', 'essētis', 'essent'],
+        perf: ['fuerim', 'fuerīs', 'fuerit', 'fuerīmus', 'fuerītis', 'fuerint'],
+        plup: ['fuissem', 'fuissēs', 'fuisset', 'fuissēmus', 'fuissētis', 'fuissent']
+      },
+      imp: { sg: 'es', pl: 'este', futSg: 'estō', futPl: 'estōte / suntō' },
+      inf: { presAct: 'esse', perfAct: 'fuisse', futAct: 'futūrus esse / fore' },
+      part: { futAct: 'futūrus, -a, -um' }
+    },
+    'possum': {
+      indAct: {
+        pres: ['possum', 'potes', 'potest', 'possumus', 'potestis', 'possunt'],
+        impf: ['poteram', 'poterās', 'poterat', 'poterāmus', 'poterātis', 'poterant'],
+        fut:  ['poterō', 'poteris', 'poterit', 'poterimus', 'poteritis', 'poterunt'],
+        perf: ['potuī', 'potuistī', 'potuit', 'potuimus', 'potuistis', 'potuērunt'],
+        plup: ['potueram', 'potuerās', 'potuerat', 'potuerāmus', 'potuerātis', 'potuerant'],
+        futp: ['potuerō', 'potueris', 'potuerit', 'potuerimus', 'potueritis', 'potuerint']
+      },
+      subjAct: {
+        pres: ['possim', 'possīs', 'possit', 'possīmus', 'possītis', 'possint'],
+        impf: ['possem', 'possēs', 'posset', 'possēmus', 'possētis', 'possent'],
+        perf: ['potuerim', 'potuerīs', 'potuerit', 'potuerīmus', 'potuerītis', 'potuerint'],
+        plup: ['potuissem', 'potuissēs', 'potuisset', 'potuissēmus', 'potuissētis', 'potuissent']
+      },
+      inf: { presAct: 'posse', perfAct: 'potuisse' },
+      part: { presAct: 'potēns, potentis' }
+    },
+    'volo': {
+      indAct: {
+        pres: ['volō', 'vīs', 'vult', 'volumus', 'vultis', 'volunt'],
+        impf: ['volēbam', 'volēbās', 'volēbat', 'volēbāmus', 'volēbātis', 'volēbant'],
+        fut:  ['volam', 'volēs', 'volet', 'volēmus', 'volētis', 'volent'],
+        perf: ['voluī', 'voluistī', 'voluit', 'voluimus', 'voluistis', 'voluērunt'],
+        plup: ['volueram', 'voluerās', 'voluerat', 'voluerāmus', 'voluerātis', 'voluerant'],
+        futp: ['voluerō', 'volueris', 'voluerit', 'voluerimus', 'volueritis', 'voluerint']
+      },
+      subjAct: {
+        pres: ['velim', 'velīs', 'velit', 'velīmus', 'velītis', 'velint'],
+        impf: ['vellem', 'vellēs', 'vellet', 'vellēmus', 'vellētis', 'vellent'],
+        perf: ['voluerim', 'voluerīs', 'voluerit', 'voluerīmus', 'voluerītis', 'voluerint'],
+        plup: ['voluissem', 'voluissēs', 'voluisset', 'voluissēmus', 'voluissētis', 'voluissent']
+      },
+      inf: { presAct: 'velle', perfAct: 'voluisse' },
+      part: { presAct: 'volēns, volentis' }
+    },
+    'nolo': {
+      indAct: {
+        pres: ['nōlō', 'nōn vīs', 'nōn vult', 'nōlumus', 'nōn vultis', 'nōlunt'],
+        impf: ['nōlēbam', 'nōlēbās', 'nōlēbat', 'nōlēbāmus', 'nōlēbātis', 'nōlēbant'],
+        fut:  ['nōlam', 'nōlēs', 'nōlet', 'nōlēmus', 'nōlētis', 'nōlent'],
+        perf: ['nōluī', 'nōluistī', 'nōluit', 'nōluimus', 'nōluistis', 'nōluērunt'],
+        plup: ['nōlueram', 'nōluerās', 'nōluerat', 'nōluerāmus', 'nōluerātis', 'nōluerant'],
+        futp: ['nōluerō', 'nōlueris', 'nōluerit', 'nōluerimus', 'nōlueritis', 'nōluerint']
+      },
+      subjAct: {
+        pres: ['nōlim', 'nōlīs', 'nōlit', 'nōlīmus', 'nōlītis', 'nōlint'],
+        impf: ['nōllem', 'nōllēs', 'nōllet', 'nōllēmus', 'nōllētis', 'nōllent'],
+        perf: ['nōluerim', 'nōluerīs', 'nōluerit', 'nōluerīmus', 'nōluerītis', 'nōluerint'],
+        plup: ['nōluissem', 'nōluissēs', 'nōluisset', 'nōluissēmus', 'nōluissētis', 'nōluissent']
+      },
+      imp: { sg: 'nōlī', pl: 'nōlīte' },
+      inf: { presAct: 'nōlle', perfAct: 'nōluisse' },
+      part: { presAct: 'nōlēns, nōlentis' }
+    },
+    'malo': {
+      indAct: {
+        pres: ['mālō', 'māvīs', 'māvult', 'mālumus', 'māvultis', 'mālunt'],
+        impf: ['mālēbam', 'mālēbās', 'mālēbat', 'mālēbāmus', 'mālēbātis', 'mālēbant'],
+        fut:  ['mālam', 'mālēs', 'mālet', 'mālēmus', 'mālētis', 'mālent'],
+        perf: ['māluī', 'māluistī', 'māluit', 'māluimus', 'māluistis', 'māluērunt'],
+        plup: ['mālueram', 'māluerās', 'māluerat', 'māluerāmus', 'māluerātis', 'māluerant'],
+        futp: ['māluerō', 'mālueris', 'māluerit', 'māluerimus', 'mālueritis', 'māluerint']
+      },
+      subjAct: {
+        pres: ['mālim', 'mālīs', 'mālit', 'mālīmus', 'mālītis', 'mālint'],
+        impf: ['māllem', 'māllēs', 'māllet', 'māllēmus', 'māllētis', 'māllent'],
+        perf: ['māluerim', 'māluerīs', 'māluerit', 'māluerīmus', 'māluerītis', 'māluerint'],
+        plup: ['māluissem', 'māluissēs', 'māluisset', 'māluissēmus', 'māluissētis', 'māluissent']
+      },
+      inf: { presAct: 'mālle', perfAct: 'māluisse' }
+    },
+    'do': {
+      indAct: {
+        pres: ['dō', 'dās', 'dat', 'damus', 'datis', 'dant'],
+        impf: ['dabam', 'dabās', 'dabat', 'dabāmus', 'dabātis', 'dabant'],
+        fut:  ['dabō', 'dabis', 'dabit', 'dabimus', 'dabitis', 'dabunt'],
+        perf: ['dedī', 'dedistī', 'dedit', 'dedimus', 'dedistis', 'dedērunt'],
+        plup: ['dederam', 'dederās', 'dederat', 'dederāmus', 'dederātis', 'dederant'],
+        futp: ['dederō', 'dederis', 'dederit', 'dederimus', 'dederitis', 'dederint']
+      },
+      indPass: {
+        pres: ['(dor)', 'daris', 'datur', 'damur', 'daminī', 'dantur'],
+        impf: ['dabar', 'dabāris', 'dabātur', 'dabāmur', 'dabāminī', 'dabantur'],
+        fut:  ['dabor', 'daberis', 'dabitur', 'dabimur', 'dabiminī', 'dabuntur'],
+        perf: ['datus sum', 'datus es', 'datus est', 'datī sumus', 'datī estis', 'datī sunt'],
+        plup: ['datus eram', 'datus erās', 'datus erat', 'datī erāmus', 'datī erātis', 'datī erant'],
+        futp: ['datus erō', 'datus eris', 'datus erit', 'datī erimus', 'datī eritis', 'datī erunt']
+      },
+      subjAct: {
+        pres: ['dem', 'dēs', 'det', 'dēmus', 'dētis', 'dent'],
+        impf: ['darem', 'darēs', 'daret', 'darēmus', 'darētis', 'darent'],
+        perf: ['dederim', 'dederīs', 'dederit', 'dederīmus', 'dederītis', 'dederint'],
+        plup: ['dedissem', 'dedissēs', 'dedisset', 'dedissēmus', 'dedissētis', 'dedissent']
+      },
+      subjPass: {
+        pres: ['(der)', 'dēris', 'dētur', 'dēmur', 'dēminī', 'dentur'],
+        impf: ['darer', 'darēris', 'darētur', 'darēmur', 'darēminī', 'darentur'],
+        perf: ['datus sim', 'datus sīs', 'datus sit', 'datī sīmus', 'datī sītis', 'datī sint'],
+        plup: ['datus essem', 'datus essēs', 'datus esset', 'datī essēmus', 'datī essētis', 'datī essent']
+      },
+      imp: { sg: 'dā', pl: 'date' },
+      inf: { presAct: 'dare', presPass: 'darī', perfAct: 'dedisse', perfPass: 'datus esse', futAct: 'datūrus esse' },
+      part: { presAct: 'dāns, dantis', perfPass: 'datus, -a, -um', futAct: 'datūrus, -a, -um', gerundive: 'dandus, -a, -um' }
+    },
+    'fero': {
+      indAct: {
+        pres: ['ferō', 'fers', 'fert', 'ferimus', 'fertis', 'ferunt'],
+        impf: ['ferēbam', 'ferēbās', 'ferēbat', 'ferēbāmus', 'ferēbātis', 'ferēbant'],
+        fut:  ['feram', 'ferēs', 'feret', 'ferēmus', 'ferētis', 'ferent'],
+        perf: ['tulī', 'tulistī', 'tulit', 'tulimus', 'tulistis', 'tulērunt'],
+        plup: ['tuleram', 'tulerās', 'tulerat', 'tulerāmus', 'tulerātis', 'tulerant'],
+        futp: ['tulerō', 'tuleris', 'tulerit', 'tulerimus', 'tuleritis', 'tulerint']
+      },
+      indPass: {
+        pres: ['feror', 'ferris', 'fertur', 'ferimur', 'feriminī', 'feruntur'],
+        impf: ['ferēbar', 'ferēbāris', 'ferēbātur', 'ferēbāmur', 'ferēbāminī', 'ferēbantur'],
+        fut:  ['ferar', 'ferēris', 'ferētur', 'ferēmur', 'ferēminī', 'ferentur'],
+        perf: ['lātus sum', 'lātus es', 'lātus est', 'lātī sumus', 'lātī estis', 'lātī sunt'],
+        plup: ['lātus eram', 'lātus erās', 'lātus erat', 'lātī erāmus', 'lātī erātis', 'lātī erant'],
+        futp: ['lātus erō', 'lātus eris', 'lātus erit', 'lātī erimus', 'lātī eritis', 'lātī erunt']
+      },
+      subjAct: {
+        pres: ['feram', 'ferās', 'ferat', 'ferāmus', 'ferātis', 'ferant'],
+        impf: ['ferrem', 'ferrēs', 'ferret', 'ferrēmus', 'ferrētis', 'ferrent'],
+        perf: ['tulerim', 'tulerīs', 'tulerit', 'tulerīmus', 'tulerītis', 'tulerint'],
+        plup: ['tulissem', 'tulissēs', 'tulisset', 'tulissēmus', 'tulissētis', 'tulissent']
+      },
+      subjPass: {
+        pres: ['ferar', 'ferāris', 'ferātur', 'ferāmur', 'ferāminī', 'ferantur'],
+        impf: ['ferrer', 'ferrēris', 'ferrētur', 'ferrēmur', 'ferrēminī', 'ferrentur'],
+        perf: ['lātus sim', 'lātus sīs', 'lātus sit', 'lātī sīmus', 'lātī sītis', 'lātī sint'],
+        plup: ['lātus essem', 'lātus essēs', 'lātus esset', 'lātī essēmus', 'lātī essētis', 'lātī essent']
+      },
+      imp: { sg: 'fer', pl: 'ferte' },
+      inf: { presAct: 'ferre', presPass: 'ferrī', perfAct: 'tulisse', perfPass: 'lātus esse', futAct: 'lātūrus esse' },
+      part: { presAct: 'ferēns', perfPass: 'lātus, -a, -um', futAct: 'lātūrus, -a, -um', gerundive: 'ferendus, -a, -um' }
+    },
+    'eo': {
+      indAct: {
+        pres: ['eō', 'īs', 'it', 'īmus', 'ītis', 'eunt'],
+        impf: ['ībam', 'ībās', 'ībat', 'ībāmus', 'ībātis', 'ībant'],
+        fut:  ['ībō', 'ībis', 'ībit', 'ībimus', 'ībitis', 'ībunt'],
+        perf: ['iī', 'īstī', 'iit', 'iimus', 'īstis', 'iērunt'],
+        plup: ['ieram', 'ierās', 'ierat', 'ierāmus', 'ierātis', 'ierant'],
+        futp: ['ierō', 'ieris', 'ierit', 'ierimus', 'ieritis', 'ierint']
+      },
+      subjAct: {
+        pres: ['eam', 'eās', 'eat', 'eāmus', 'eātis', 'eant'],
+        impf: ['īrem', 'īrēs', 'īret', 'īrēmus', 'īrētis', 'īrent'],
+        perf: ['ierim', 'ierīs', 'ierit', 'ierīmus', 'ierītis', 'ierint'],
+        plup: ['īssem', 'īssēs', 'īsset', 'īssēmus', 'īssētis', 'īssent']
+      },
+      imp: { sg: 'ī', pl: 'īte' },
+      inf: { presAct: 'īre', perfAct: 'īsse / iisse', futAct: 'itūrus esse' },
+      part: { presAct: 'iēns, euntis', futAct: 'itūrus, -a, -um' }
+    },
+    'orior': {
+      isDeponent: true,
+      indAct: {
+        pres: ['orior', 'oreris', 'oritur', 'orimur', 'oriminī', 'oriuntur'],
+        impf: ['oriēbar', 'oriēbāris', 'oriēbātur', 'oriēbāmur', 'oriēbāminī', 'oriēbantur'],
+        fut:  ['oriar', 'oriēris', 'oriētur', 'oriēmur', 'oriēminī', 'orientur'],
+        perf: ['ortus sum', 'ortus es', 'ortus est', 'ortī sumus', 'ortī estis', 'ortī sunt'],
+        plup: ['ortus eram', 'ortus erās', 'ortus erat', 'ortī erāmus', 'ortī erātis', 'ortī erant'],
+        futp: ['ortus erō', 'ortus eris', 'ortus erit', 'ortī erimus', 'ortī eritis', 'ortī erunt']
+      },
+      subjAct: {
+        pres: ['oriar', 'oriāris', 'oriātur', 'oriāmur', 'oriāminī', 'oriantur'],
+        impf: ['orīrer / orerer', 'orīrēris / orerēris', 'orīrētur / orerētur', 'orīrēmur / orerēmur', 'orīrēminī / orerēminī', 'orīrentur / orerentur'],
+        perf: ['ortus sim', 'ortus sīs', 'ortus sit', 'ortī sīmus', 'ortī sītis', 'ortī sint'],
+        plup: ['ortus essem', 'ortus essēs', 'ortus esset', 'ortī essēmus', 'ortī essētis', 'ortī essent']
+      },
+      imp: { sg: 'orere', pl: 'oriminī' },
+      inf: { presAct: 'orīrī', perfAct: 'ortus esse', futAct: 'oritūrus esse' },
+      part: { presAct: 'oriēns, orientis', perfPass: 'ortus, -a, -um (主动义)', futAct: 'oritūrus, -a, -um', gerundive: 'oriundus, -a, -um' }
+    },
+    'coepi': {
+      indAct: {
+        perf: ['coepī', 'coepistī', 'coepit', 'coepimus', 'coepistis', 'coepērunt'],
+        plup: ['coeperam', 'coeperās', 'coeperat', 'coeperāmus', 'coeperātis', 'coeperant'],
+        futp: ['coeperō', 'coeperis', 'coeperit', 'coeperimus', 'coeperitis', 'coeperint']
+      },
+      subjAct: {
+        perf: ['coeperim', 'coeperīs', 'coeperit', 'coeperīmus', 'coeperītis', 'coeperint'],
+        plup: ['coepissem', 'coepissēs', 'coepisset', 'coepissēmus', 'coepissētis', 'coepissent']
+      },
+      inf: { perfAct: 'coepisse', futAct: 'coeptūrus esse' },
+      part: { perfPass: 'coeptus, -a, -um', futAct: 'coeptūrus, -a, -um' }
+    },
+    'fio': {
+      indAct: {
+        pres: ['fīō', 'fīs', 'fit', 'fīmus', 'fītis', 'fīunt'],
+        impf: ['fīēbam', 'fīēbās', 'fīēbat', 'fīēbāmus', 'fīēbātis', 'fīēbant'],
+        fut:  ['fīam', 'fīēs', 'fīet', 'fīēmus', 'fīētis', 'fīent'],
+        perf: ['factus sum', 'factus es', 'factus est', 'factī sumus', 'factī estis', 'factī sunt'],
+        plup: ['factus eram', 'factus erās', 'factus erat', 'factī erāmus', 'factī erātis', 'factī erant'],
+        futp: ['factus erō', 'factus eris', 'factus erit', 'factī erimus', 'factī eritis', 'factī erunt']
+      },
+      subjAct: {
+        pres: ['fīam', 'fīās', 'fīat', 'fīāmus', 'fīātis', 'fīant'],
+        impf: ['fierem', 'fierēs', 'fieret', 'fierēmus', 'fierētis', 'fierent'],
+        perf: ['factus sim', 'factus sīs', 'factus sit', 'factī sīmus', 'factī sītis', 'factī sint'],
+        plup: ['factus essem', 'factus essēs', 'factus esset', 'factī essēmus', 'factī essētis', 'factī essent']
+      },
+      inf: { presAct: 'fierī', perfAct: 'factus esse' },
+      part: { perfPass: 'factus, -a, -um' }
+    },
+    'odi': {
+      indAct: {
+        perf: ['ōdī', 'ōdistī', 'ōdit', 'ōdimus', 'ōdistis', 'ōdērunt'],
+        plup: ['ōderam', 'ōderās', 'ōderat', 'ōderāmus', 'ōderātis', 'ōderant'],
+        futp: ['ōderō', 'ōderis', 'ōderit', 'ōderimus', 'ōderitis', 'ōderint']
+      },
+      subjAct: {
+        perf: ['ōderim', 'ōderīs', 'ōderit', 'ōderīmus', 'ōderītis', 'ōderint'],
+        plup: ['ōdissem', 'ōdissēs', 'ōdisset', 'ōdissēmus', 'ōdissētis', 'ōdissent']
+      },
+      inf: { perfAct: 'ōdisse' },
+      part: { futAct: 'ōsūrus, -a, -um' }
+    }
+  };
+
+  function applyVerbPrefix(raw, pref, dBeforeVowel) {
+    if (!raw || raw === '—') return raw;
+    return raw.split(/\s*\/\s*/).map((seg) => {
+      return seg.split(/,\s*/).map((part) => {
+        const trimmed = part.trim();
+        if (!trimmed || trimmed.startsWith('-')) return part;
+        const paren = trimmed.startsWith('(') && trimmed.endsWith(')');
+        const inner = paren ? trimmed.slice(1, -1) : trimmed;
+        const words = inner.split(' ');
+        const first = words[0];
+        const usePref = (dBeforeVowel && isVowel(first[0])) ? (pref + 'd') : pref;
+        words[0] = usePref + first;
+        const joined = words.join(' ');
+        return paren ? '(' + joined + ')' : joined;
+      }).join(', ');
+    }).join(' / ');
+  }
+
+  function prefixVerbTable(entry, baseTable) {
+    const presPref = entry.irrPrefix || '';
+    const perfPref = entry.irrPerfPrefix !== undefined ? entry.irrPerfPrefix : presPref;
+    const supPref = entry.irrSupPrefix !== undefined ? entry.irrSupPrefix : presPref;
+    const dBV = !!entry.irrDBeforeVowel;
+    const out = {};
+    for (const group of ['indAct', 'indPass', 'subjAct', 'subjPass']) {
+      if (!baseTable[group]) continue;
+      out[group] = {};
+      for (const tense of Object.keys(baseTable[group])) {
+        const isPerfT = (tense === 'perf' || tense === 'plup' || tense === 'futp');
+        const isPassG = (group === 'indPass' || group === 'subjPass');
+        const p = isPerfT ? (isPassG ? supPref : perfPref) : presPref;
+        out[group][tense] = baseTable[group][tense].map((f) => applyVerbPrefix(f, p, dBV));
+      }
+    }
+    if (baseTable.imp) {
+      out.imp = {};
+      for (const k of Object.keys(baseTable.imp)) {
+        out.imp[k] = applyVerbPrefix(baseTable.imp[k], presPref, dBV);
+      }
+    }
+    if (baseTable.inf) {
+      out.inf = {};
+      for (const k of Object.keys(baseTable.inf)) {
+        const p = (k === 'perfAct') ? perfPref : ((k === 'perfPass' || k === 'futAct') ? supPref : presPref);
+        out.inf[k] = applyVerbPrefix(baseTable.inf[k], p, dBV);
+      }
+    }
+    if (baseTable.part) {
+      out.part = {};
+      for (const k of Object.keys(baseTable.part)) {
+        const p = (k === 'perfPass' || k === 'futAct') ? supPref : presPref;
+        out.part[k] = applyVerbPrefix(baseTable.part[k], p, dBV);
+      }
+    }
+    return out;
+  }
+
+  const IRREG_FUT_PART = {
+    'morior': 'morit',
+    'nascor': 'nāscit',
+    'orior': 'orit',
+    'fruor': 'fruit',
+    'pario': 'parit',
+    'ruo': 'ruit',
+    'sto': 'stāt',
+    'seco': 'secāt',
+    'sono': 'sonāt',
+    'iuvo': 'iuvāt',
+    'praesto': 'praestāt'
+  };
+
+  function conjugateVerb(entry) {
+    if (!entry || entry.pos !== 'v.') return null;
+    const key = normalizeQuery(entry.lemma);
+    if (!entry.conj && IRREGULAR_VERBS[key]) return IRREGULAR_VERBS[key];
+
+    // Compound irregular verbs (sum, eo, fero, do compounds with exact prefix assimilation)
+    if (entry.irrBase && IRREGULAR_VERBS[entry.irrBase]) {
+      return prefixVerbTable(entry, IRREGULAR_VERBS[entry.irrBase]);
+    }
+
+    const c = entry.conj; // '1','2','3','3io','4','1d','2d','3d','3iod','4d'
+    if (!c || !entry.presStem) return null;
+
+    const isDep = c.endsWith('d');
+    const baseC = isDep ? c.slice(0, -1) : c;
+    const p = entry.presStem; // stem without thematic vowel: am-, mon-, reg-, cap-, aud-
+    const pf = entry.perfStem || null; // amāv-, monu-, rēx-, cēp-, audīv-
+    const sp = entry.supStem || null;  // amāt-, monit-, rēct-, capt-, audīt-
+    const intrans = !!entry.intrans;
+
+    // Present system active & passive
+    let presA, impfA, futA, subjPresA, subjImpfA;
+    let presP, impfP, futP, subjPresP, subjImpfP;
+    let infPresA, infPresP, impSg, impPl, partPres, gerStem;
+
+    if (baseC === '1') {
+      presA = [p + 'ō', p + 'ās', p + 'at', p + 'āmus', p + 'ātis', p + 'ant'];
+      impfA = [p + 'ābam', p + 'ābās', p + 'ābat', p + 'ābāmus', p + 'ābātis', p + 'ābant'];
+      futA  = [p + 'ābō', p + 'ābis', p + 'ābit', p + 'ābimus', p + 'ābitis', p + 'ābunt'];
+      subjPresA = [p + 'em', p + 'ēs', p + 'et', p + 'ēmus', p + 'ētis', p + 'ent'];
+      subjImpfA = [p + 'ārem', p + 'ārēs', p + 'āret', p + 'ārēmus', p + 'ārētis', p + 'ārent'];
+
+      presP = [p + 'or', p + 'āris', p + 'ātur', p + 'āmur', p + 'āminī', p + 'antur'];
+      impfP = [p + 'ābar', p + 'ābāris', p + 'ābātur', p + 'ābāmur', p + 'ābāminī', p + 'ābantur'];
+      futP  = [p + 'ābor', p + 'āberis', p + 'ābitur', p + 'ābimur', p + 'ābiminī', p + 'ābuntur'];
+      subjPresP = [p + 'er', p + 'ēris', p + 'ētur', p + 'ēmur', p + 'ēminī', p + 'entur'];
+      subjImpfP = [p + 'ārer', p + 'ārēris', p + 'ārētur', p + 'ārēmur', p + 'ārēminī', p + 'ārentur'];
+
+      infPresA = p + 'āre';
+      infPresP = p + 'ārī';
+      impSg = isDep ? p + 'āre' : p + 'ā';
+      impPl = isDep ? p + 'āminī' : p + 'āte';
+      partPres = p + 'āns, ' + p + 'antis';
+      gerStem = p + 'and';
+    } else if (baseC === '2') {
+      presA = [p + 'eō', p + 'ēs', p + 'et', p + 'ēmus', p + 'ētis', p + 'ent'];
+      impfA = [p + 'ēbam', p + 'ēbās', p + 'ēbat', p + 'ēbāmus', p + 'ēbātis', p + 'ēbant'];
+      futA  = [p + 'ēbō', p + 'ēbis', p + 'ēbit', p + 'ēbimus', p + 'ēbitis', p + 'ēbunt'];
+      subjPresA = [p + 'eam', p + 'eās', p + 'eat', p + 'eāmus', p + 'eātis', p + 'eant'];
+      subjImpfA = [p + 'ērem', p + 'ērēs', p + 'ēret', p + 'ērēmus', p + 'ērētis', p + 'ērent'];
+
+      presP = [p + 'eor', p + 'ēris', p + 'ētur', p + 'ēmur', p + 'ēminī', p + 'entur'];
+      impfP = [p + 'ēbar', p + 'ēbāris', p + 'ēbātur', p + 'ēbāmur', p + 'ēbāminī', p + 'ēbantur'];
+      futP  = [p + 'ēbor', p + 'ēberis', p + 'ēbitur', p + 'ēbimur', p + 'ēbiminī', p + 'ēbuntur'];
+      subjPresP = [p + 'ear', p + 'eāris', p + 'eātur', p + 'eāmur', p + 'eāminī', p + 'eantur'];
+      subjImpfP = [p + 'ērer', p + 'ērēris', p + 'ērētur', p + 'ērēmur', p + 'ērēminī', p + 'ērentur'];
+
+      infPresA = p + 'ēre';
+      infPresP = p + 'ērī';
+      impSg = isDep ? p + 'ēre' : p + 'ē';
+      impPl = isDep ? p + 'ēminī' : p + 'ēte';
+      partPres = p + 'ēns, ' + p + 'entis';
+      gerStem = p + 'end';
+    } else if (baseC === '3') {
+      presA = [p + 'ō', p + 'is', p + 'it', p + 'imus', p + 'itis', p + 'unt'];
+      impfA = [p + 'ēbam', p + 'ēbās', p + 'ēbat', p + 'ēbāmus', p + 'ēbātis', p + 'ēbant'];
+      futA  = [p + 'am', p + 'ēs', p + 'et', p + 'ēmus', p + 'ētis', p + 'ent'];
+      subjPresA = [p + 'am', p + 'ās', p + 'at', p + 'āmus', p + 'ātis', p + 'ant'];
+      subjImpfA = [p + 'erem', p + 'erēs', p + 'eret', p + 'erēmus', p + 'erētis', p + 'erent'];
+
+      presP = [p + 'or', p + 'eris', p + 'itur', p + 'imur', p + 'iminī', p + 'untur'];
+      impfP = [p + 'ēbar', p + 'ēbāris', p + 'ēbātur', p + 'ēbāmur', p + 'ēbāminī', p + 'ēbantur'];
+      futP  = [p + 'ar', p + 'ēris', p + 'ētur', p + 'ēmur', p + 'ēminī', p + 'entur'];
+      subjPresP = [p + 'ar', p + 'āris', p + 'ātur', p + 'āmur', p + 'āminī', p + 'antur'];
+      subjImpfP = [p + 'erer', p + 'erēris', p + 'erētur', p + 'erēmur', p + 'erēminī', p + 'erentur'];
+
+      infPresA = p + 'ere';
+      infPresP = p + 'ī';
+      const isShortImp3 = p.endsWith('dīc') || p.endsWith('dūc');
+      impSg = isDep ? p + 'ere' : (isShortImp3 ? p : p + 'e');
+      impPl = isDep ? p + 'iminī' : p + 'ite';
+      partPres = p + 'ēns, ' + p + 'entis';
+      gerStem = p + 'end';
+    } else if (baseC === '3io') {
+      presA = [p + 'iō', p + 'is', p + 'it', p + 'imus', p + 'itis', p + 'iunt'];
+      impfA = [p + 'iēbam', p + 'iēbās', p + 'iēbat', p + 'iēbāmus', p + 'iēbātis', p + 'iēbant'];
+      futA  = [p + 'iam', p + 'iēs', p + 'iet', p + 'iēmus', p + 'iētis', p + 'ient'];
+      subjPresA = [p + 'iam', p + 'iās', p + 'iat', p + 'iāmus', p + 'iātis', p + 'iant'];
+      subjImpfA = [p + 'erem', p + 'erēs', p + 'eret', p + 'erēmus', p + 'erētis', p + 'erent'];
+
+      presP = [p + 'ior', p + 'eris', p + 'itur', p + 'imur', p + 'iminī', p + 'iuntur'];
+      impfP = [p + 'iēbar', p + 'iēbāris', p + 'iēbātur', p + 'iēbāmur', p + 'iēbāminī', p + 'iēbantur'];
+      futP  = [p + 'iar', p + 'iēris', p + 'iētur', p + 'iēmur', p + 'iēminī', p + 'ientur'];
+      subjPresP = [p + 'iar', p + 'iāris', p + 'iātur', p + 'iāmur', p + 'iāminī', p + 'iantur'];
+      subjImpfP = [p + 'erer', p + 'erēris', p + 'erētur', p + 'erēmur', p + 'erēminī', p + 'erentur'];
+
+      infPresA = p + 'ere';
+      infPresP = p + 'ī';
+      impSg = isDep ? p + 'ere' : (p === 'fac' ? 'fac' : p + 'e');
+      impPl = isDep ? p + 'iminī' : p + 'ite';
+      partPres = p + 'iēns, ' + p + 'ientis';
+      gerStem = p + 'iend';
+    } else if (baseC === '4') {
+      presA = [p + 'iō', p + 'īs', p + 'it', p + 'īmus', p + 'ītis', p + 'iunt'];
+      impfA = [p + 'iēbam', p + 'iēbās', p + 'iēbat', p + 'iēbāmus', p + 'iēbātis', p + 'iēbant'];
+      futA  = [p + 'iam', p + 'iēs', p + 'iet', p + 'iēmus', p + 'iētis', p + 'ient'];
+      subjPresA = [p + 'iam', p + 'iās', p + 'iat', p + 'iāmus', p + 'iātis', p + 'iant'];
+      subjImpfA = [p + 'īrem', p + 'īrēs', p + 'īret', p + 'īrēmus', p + 'īrētis', p + 'īrent'];
+
+      presP = [p + 'ior', p + 'īris', p + 'ītur', p + 'īmur', p + 'īminī', p + 'iuntur'];
+      impfP = [p + 'iēbar', p + 'iēbāris', p + 'iēbātur', p + 'iēbāmur', p + 'iēbāminī', p + 'iēbantur'];
+      futP  = [p + 'iar', p + 'iēris', p + 'iētur', p + 'iēmur', p + 'iēminī', p + 'ientur'];
+      subjPresP = [p + 'iar', p + 'iāris', p + 'iātur', p + 'iāmur', p + 'iāminī', p + 'iantur'];
+      subjImpfP = [p + 'īrer', p + 'īrēris', p + 'īrētur', p + 'īrēmur', p + 'īrēminī', p + 'īrentur'];
+
+      infPresA = p + 'īre';
+      infPresP = p + 'īrī';
+      impSg = isDep ? p + 'īre' : p + 'ī';
+      impPl = isDep ? p + 'īminī' : p + 'īte';
+      partPres = p + 'iēns, ' + p + 'ientis';
+      gerStem = p + 'iend';
+    } else {
+      return null;
+    }
+
+    // Perfect system
+    const perfA = pf ? [pf + 'ī', pf + 'istī', pf + 'it', pf + 'imus', pf + 'istis', pf + 'ērunt'] : null;
+    const plupA = pf ? [pf + 'eram', pf + 'erās', pf + 'erat', pf + 'erāmus', pf + 'erātis', pf + 'erant'] : null;
+    const futpA = pf ? [pf + 'erō', pf + 'eris', pf + 'erit', pf + 'erimus', pf + 'eritis', pf + 'erint'] : null;
+    const subjPerfA = pf ? [pf + 'erim', pf + 'erīs', pf + 'erit', pf + 'erīmus', pf + 'erītis', pf + 'erint'] : null;
+    const subjPlupA = pf ? [pf + 'issem', pf + 'issēs', pf + 'isset', pf + 'issēmus', pf + 'issētis', pf + 'issent'] : null;
+
+    const perfP = sp ? [sp + 'us sum', sp + 'us es', sp + 'us est', sp + 'ī sumus', sp + 'ī estis', sp + 'ī sunt'] : null;
+    const plupP = sp ? [sp + 'us eram', sp + 'us erās', sp + 'us erat', sp + 'ī erāmus', sp + 'ī erātis', sp + 'ī erant'] : null;
+    const futpP = sp ? [sp + 'us erō', sp + 'us eris', sp + 'us erit', sp + 'ī erimus', sp + 'ī eritis', sp + 'ī erunt'] : null;
+    const subjPerfP = sp ? [sp + 'us sim', sp + 'us sīs', sp + 'us sit', sp + 'ī sīmus', sp + 'ī sītis', sp + 'ī sint'] : null;
+    const subjPlupP = sp ? [sp + 'us essem', sp + 'us essēs', sp + 'us esset', sp + 'ī essēmus', sp + 'ī essētis', sp + 'ī essent'] : null;
+
+    const futSp = entry.futPartStem || IRREG_FUT_PART[key] || sp;
+    const isSemiDep = !!entry.semiDep;
+    const isImpersonal = !!entry.impersonal;
+    const only3s = (arr) => arr ? ['—', '—', arr[2], '—', '—', '—'] : null;
+
+    if (isDep) {
+      return {
+        isDeponent: true,
+        indAct: { pres: presP, impf: impfP, fut: futP, perf: perfP, plup: plupP, futp: futpP },
+        subjAct: { pres: subjPresP, impf: subjImpfP, perf: subjPerfP, plup: subjPlupP },
+        imp: { sg: impSg, pl: impPl },
+        inf: {
+          presAct: infPresP,
+          perfAct: sp ? sp + 'us esse' : null,
+          futAct: futSp ? futSp + 'ūrus esse' : null
+        },
+        part: {
+          presAct: partPres,
+          perfPass: sp ? sp + 'us, -a, -um (主动义)' : null,
+          futAct: futSp ? futSp + 'ūrus, -a, -um' : null,
+          gerundive: gerStem + 'us, -a, -um'
+        }
+      };
+    }
+
+    if (isSemiDep) {
+      return {
+        isSemiDeponent: true,
+        indAct: { pres: presA, impf: impfA, fut: futA, perf: perfP, plup: plupP, futp: futpP },
+        subjAct: { pres: subjPresA, impf: subjImpfA, perf: subjPerfP, plup: subjPlupP },
+        imp: { sg: impSg, pl: impPl },
+        inf: {
+          presAct: infPresA,
+          perfAct: sp ? sp + 'us esse' : null,
+          futAct: futSp ? futSp + 'ūrus esse' : null
+        },
+        part: {
+          presAct: partPres,
+          perfPass: sp ? sp + 'us, -a, -um (半异态主动义)' : null,
+          futAct: futSp ? futSp + 'ūrus, -a, -um' : null
+        }
+      };
+    }
+
+    if (isImpersonal) {
+      return {
+        isImpersonal: true,
+        indAct: { pres: only3s(presA), impf: only3s(impfA), fut: only3s(futA), perf: only3s(perfA), plup: only3s(plupA), futp: only3s(futpA) },
+        subjAct: { pres: only3s(subjPresA), impf: only3s(subjImpfA), perf: only3s(subjPerfA), plup: only3s(subjPlupA) },
+        inf: { presAct: infPresA, perfAct: pf ? pf + 'isse' : null }
+      };
+    }
+
+    const isBareFacio = (key === 'facio');
+    const res = {
+      indAct: { pres: presA, impf: impfA, fut: futA, perf: perfA, plup: plupA, futp: futpA },
+      subjAct: { pres: subjPresA, impf: subjImpfA, perf: subjPerfA, plup: subjPlupA },
+      imp: { sg: impSg, pl: impPl },
+      inf: {
+        presAct: infPresA,
+        presPass: isBareFacio ? 'fierī (用 fīō 作被动)' : (!intrans ? infPresP : null),
+        perfAct: pf ? pf + 'isse' : null,
+        perfPass: (!intrans && sp) ? sp + 'us esse' : null,
+        futAct: futSp ? futSp + 'ūrus esse' : null
+      },
+      part: {
+        presAct: partPres,
+        perfPass: (!intrans && sp) ? sp + 'us, -a, -um' : null,
+        futAct: futSp ? futSp + 'ūrus, -a, -um' : null,
+        gerundive: !intrans ? gerStem + 'us, -a, -um' : null
+      }
+    };
+
+    if (!intrans) {
+      if (isBareFacio) {
+        // Classical passive of bare faciō uses fīō in the present system!
+        res.indPass = {
+          pres: IRREGULAR_VERBS.fio.indAct.pres,
+          impf: IRREGULAR_VERBS.fio.indAct.impf,
+          fut:  IRREGULAR_VERBS.fio.indAct.fut,
+          perf: perfP, plup: plupP, futp: futpP
+        };
+        res.subjPass = {
+          pres: IRREGULAR_VERBS.fio.subjAct.pres,
+          impf: IRREGULAR_VERBS.fio.subjAct.impf,
+          perf: subjPerfP, plup: subjPlupP
+        };
+      } else {
+        res.indPass = { pres: presP, impf: impfP, fut: futP, perf: perfP, plup: plupP, futp: futpP };
+        res.subjPass = { pres: subjPresP, impf: subjImpfP, perf: subjPerfP, plup: subjPlupP };
+      }
+    }
+    return res;
+  }
+
+  /* ========================================================================
+     5. EXACT REVERSE INFLECTION INDEX BUILDER (O(1) Morphological Analysis)
+     ======================================================================== */
+  const CASE_NAMES_ZH = ['主格', '属格', '与格', '宾格', '夺格', '呼格'];
+  const PERS_ZH = ['1s', '2s', '3s', '1p', '2p', '3p'];
+  const TENSE_ZH = {
+    pres: '现在时', impf: '未完成时', fut: '将来时',
+    perf: '完成时', plup: '过去完成时', futp: '将来完成时'
+  };
+
+  function addToIndex(index, rawForm, entryId, tag) {
+    if (!rawForm || rawForm === '—') return;
+    // Clean parenthesized or slash variants
+    const variants = rawForm.replace(/[()]/g, '').split(/\s*\/\s*/);
+    for (const v of variants) {
+      const clean = v.trim();
+      if (!clean || clean.includes(' ')) continue; // multi-word compounds indexed by participle separately
+      const k = normalizeQuery(clean);
+      if (!k) continue;
+      let list = index.get(k);
+      if (!list) {
+        list = [];
+        index.set(k, list);
+      }
+      // Avoid exact duplicate (entryId + tag)
+      if (!list.some((item) => item.entryId === entryId && item.tag === tag)) {
+        list.push({ entryId, tag, form: clean });
+      }
+    }
+  }
+
+  function indexAdjStem(index, stem, type, entryId, prefixLabel) {
+    const fake = { pos: 'adj.', lemma: stem, stem, adjType: type, noComp: true };
+    const dec = declineAdjective(fake);
+    if (!dec) return;
+    const gMap = { m: '阳', f: '阴', n: '中' };
+    for (const num of ['sg', 'pl']) {
+      const numZh = num === 'sg' ? '单' : '复';
+      for (const g of ['m', 'f', 'n']) {
+        dec[num][g].forEach((cell, ci) => {
+          addToIndex(index, cell.text, entryId, `${prefixLabel}${gMap[g]}${numZh}${CASE_NAMES_ZH[ci]}`);
+        });
+      }
+    }
+    if (type === '12') {
+      addToIndex(index, stem + 'e', entryId, `${prefixLabel}阳单呼格`);
+    }
+  }
+
+  function buildMorphIndex(dictionary) {
+    const index = new Map();
+
+    for (const entry of dictionary) {
+      const id = entry.id;
+      addToIndex(index, entry.lemma, id, '词典原形');
+
+      // Explicit extra/irregular forms declared on entry: { form: 'label' }
+      if (entry.forms) {
+        for (const [f, lbl] of Object.entries(entry.forms)) {
+          addToIndex(index, f, id, lbl);
+        }
+      }
+
+      if (entry.pos === 'n.') {
+        const dec = declineNoun(entry);
+        if (dec) {
+          dec.sg.forEach((cell, ci) => {
+            if (ci === 5 && cell.text === dec.sg[0].text) return; // skip redundant voc
+            addToIndex(index, cell.text, id, `单数${CASE_NAMES_ZH[ci]}`);
+          });
+          dec.pl.forEach((cell, ci) => {
+            if (ci === 5 && cell.text === dec.pl[0].text) return;
+            addToIndex(index, cell.text, id, `复数${CASE_NAMES_ZH[ci]}`);
+          });
+          if (dec.extra) {
+            dec.extra.forEach((ex) => addToIndex(index, ex.form, id, ex.label));
+          }
+          // Classical 3rd declension i-stem Acc Pl alternate -īs
+          if (entry.decl === '3i' && entry.stem) {
+            addToIndex(index, entry.stem + 'īs', id, '复数宾格 (古典 i-干变体)');
+          }
+        }
+      } else if (entry.pos === 'adj.') {
+        const dec = declineAdjective(entry);
+        if (dec) {
+          const gMap = { m: '阳', f: '阴', n: '中' };
+          for (const num of ['sg', 'pl']) {
+            const numZh = num === 'sg' ? '单' : '复';
+            for (const g of ['m', 'f', 'n']) {
+              dec[num][g].forEach((cell, ci) => {
+                addToIndex(index, cell.text, id, `${gMap[g]}${numZh}${CASE_NAMES_ZH[ci]}`);
+              });
+            }
+          }
+          // Also index vocative -e for 1/2 decl masc (meus -> mī!)
+          if (entry.adjType === '12' && entry.stem && !entry.plOnly) {
+            const vocM = stripMacrons(entry.lemma).toLowerCase() === 'meus' ? 'mī' : entry.stem + 'e';
+            addToIndex(index, vocM, id, '阳单呼格');
+          }
+          // Comparative & superlative & adverb
+          if (dec.comp) {
+            const compNom = dec.comp.split(',')[0].trim();
+            if (compNom.endsWith('ior')) {
+              indexAdjStem(index, compNom.slice(0, -2) + 'ōr', '3comp', id, '比较级 ');
+              addToIndex(index, compNom.slice(0, -2) + 'us', id, '比较级副词');
+            }
+          }
+          if (dec.sup) {
+            const supNom = dec.sup.split(',')[0].trim();
+            if (supNom.endsWith('us')) {
+              indexAdjStem(index, supNom.slice(0, -2), '12', id, '最高级 ');
+              addToIndex(index, supNom.slice(0, -2) + 'ē', id, '最高级副词');
+            }
+          }
+          if (dec.adv) {
+            addToIndex(index, dec.adv, id, '派生副词');
+          }
+        }
+      } else if (entry.pos === 'v.') {
+        const conj = conjugateVerb(entry);
+        if (conj) {
+          const groups = [
+            ['indAct', conj.isDeponent ? '陈述异态' : '陈述主动'],
+            ['indPass', '陈述被动'],
+            ['subjAct', conj.isDeponent ? '虚拟异态' : '虚拟主动'],
+            ['subjPass', '虚拟被动']
+          ];
+          for (const [gk, gLabel] of groups) {
+            if (!conj[gk]) continue;
+            for (const [tense, arr] of Object.entries(conj[gk])) {
+              if (!arr) continue;
+              arr.forEach((form, pi) => {
+                addToIndex(index, form, id, `${TENSE_ZH[tense]}${gLabel} ${PERS_ZH[pi]}`);
+                // Alternate passive/deponent 2s -re (classical standard; NEVER on active -ris!)
+                if (pi === 1 && form.endsWith('ris') && (gk === 'indPass' || gk === 'subjPass' || conj.isDeponent)) {
+                  addToIndex(index, form.slice(0, -3) + 're', id, `${TENSE_ZH[tense]}${gLabel} 2s (-re 变体)`);
+                }
+                // Alternate perf 3p -ēre (poetic/Livy/Vergil)
+                if (gk === 'indAct' && tense === 'perf' && pi === 5 && form.endsWith('ērunt')) {
+                  addToIndex(index, form.slice(0, -5) + 'ēre', id, '完成时陈述主动 3p (诗歌变体)');
+                }
+              });
+            }
+          }
+          if (conj.imp) {
+            if (conj.imp.sg) addToIndex(index, conj.imp.sg, id, '命令式 2s');
+            if (conj.imp.pl) addToIndex(index, conj.imp.pl, id, '命令式 2p');
+          }
+          if (conj.inf) {
+            if (conj.inf.presAct) addToIndex(index, conj.inf.presAct, id, '现在主动不定式');
+            if (conj.inf.presPass) addToIndex(index, conj.inf.presPass, id, '现在被动不定式');
+            if (conj.inf.perfAct) addToIndex(index, conj.inf.perfAct, id, '完成主动不定式');
+          }
+          // Index participles & gerundives!
+          const vKey = normalizeQuery(entry.lemma);
+          const futPartStem = entry.futPartStem || IRREG_FUT_PART[vKey] || entry.supStem;
+          if (entry.supStem) {
+            indexAdjStem(index, entry.supStem, '12', id, (conj.isDeponent || conj.isSemiDeponent) ? '完成分词(主动义) ' : '完成被动分词 ');
+            addToIndex(index, entry.supStem + 'um', id, '目的动名词 (宾格)');
+            addToIndex(index, entry.supStem + 'ū', id, '目的动名词 (夺格)');
+          }
+          if (futPartStem) {
+            indexAdjStem(index, futPartStem + 'ūr', '12', id, '将来主动分词 ');
+          }
+          // Index irregular verb participles (do, eo, fero, orior & compounds)
+          if (!entry.conj && conj.part) {
+            const pPref = entry.irrPrefix || '';
+            const sPref = entry.irrSupPrefix !== undefined ? entry.irrSupPrefix : pPref;
+            if (vKey === 'eo' || entry.irrBase === 'eo') {
+              addToIndex(index, pPref + 'iēns', id, '现在主动分词 单数主格');
+              indexAdjStem(index, pPref + 'eunt', '3-1', id, '现在分词 ');
+              addToIndex(index, pPref + 'eunte', id, '现在分词 单数夺格');
+              indexAdjStem(index, sPref + 'itūr', '12', id, '将来主动分词 ');
+              indexAdjStem(index, pPref + 'eund', '12', id, '动形词/动名词 ');
+            } else if (vKey === 'do' || entry.irrBase === 'do') {
+              addToIndex(index, pPref + 'dāns', id, '现在主动分词 单数主格');
+              indexAdjStem(index, pPref + 'dant', '3-1', id, '现在分词 ');
+              addToIndex(index, pPref + 'dante', id, '现在分词 单数夺格');
+              indexAdjStem(index, sPref + 'dat', '12', id, '完成被动分词 ');
+              indexAdjStem(index, sPref + 'datūr', '12', id, '将来主动分词 ');
+              indexAdjStem(index, pPref + 'dand', '12', id, '动形词/动名词 ');
+            } else if (vKey === 'fero' || entry.irrBase === 'fero') {
+              addToIndex(index, pPref + 'ferēns', id, '现在主动分词 单数主格');
+              indexAdjStem(index, pPref + 'ferent', '3-1', id, '现在分词 ');
+              addToIndex(index, pPref + 'ferente', id, '现在分词 单数夺格');
+              indexAdjStem(index, sPref + 'lāt', '12', id, '完成被动分词 ');
+              indexAdjStem(index, sPref + 'lātūr', '12', id, '将来主动分词 ');
+              indexAdjStem(index, pPref + 'ferend', '12', id, '动形词/动名词 ');
+            } else if (vKey === 'orior') {
+              addToIndex(index, 'oriēns', id, '现在主动分词 单数主格');
+              indexAdjStem(index, 'orient', '3-1', id, '现在分词 ');
+              addToIndex(index, 'oriente', id, '现在分词 单数夺格');
+              indexAdjStem(index, 'ort', '12', id, '完成分词(主动义) ');
+              indexAdjStem(index, 'oritūr', '12', id, '将来主动分词 ');
+              indexAdjStem(index, 'oriund', '12', id, '动形词/派生形容词 ');
+            }
+          }
+          if (entry.presStem && entry.conj) {
+            const bc = entry.conj.replace(/d$/, '');
+            const pStem = entry.presStem;
+            const partStem = (bc === '1') ? pStem + 'ant' : (bc === '2' || bc === '3') ? pStem + 'ent' : pStem + 'ient';
+            const partNom = (bc === '1') ? pStem + 'āns' : (bc === '2' || bc === '3') ? pStem + 'ēns' : pStem + 'iēns';
+            addToIndex(index, partNom, id, '现在主动分词 单数主格');
+            const partFake = { pos: 'adj.', lemma: partNom, stem: partStem, adjType: '3-1', noComp: true };
+            const pDec = declineAdjective(partFake);
+            if (pDec) {
+              for (const num of ['sg', 'pl']) {
+                const nZh = num === 'sg' ? '单' : '复';
+                pDec[num].m.forEach((cell, ci) => addToIndex(index, cell.text, id, `现在分词 ${nZh}${CASE_NAMES_ZH[ci]}`));
+                pDec[num].n.forEach((cell, ci) => addToIndex(index, cell.text, id, `现在分词 中${nZh}${CASE_NAMES_ZH[ci]}`));
+              }
+              addToIndex(index, partStem + 'e', id, '现在分词 单数夺格 (独立夺格)');
+            }
+            // Gerundive & Gerund
+            const gStem = (bc === '1') ? pStem + 'and' : (bc === '2' || bc === '3') ? pStem + 'end' : pStem + 'iend';
+            indexAdjStem(index, gStem, '12', id, '动形词/动名词 ');
+          }
+        }
+      }
+    }
+
+    return index;
+  }
+
+  /* ========================================================================
+     6. WORD ANALYZER (Handles Enclitics -que/-ne/-ve + Exact + Heuristic)
+     ======================================================================== */
+  function analyzeWord(rawToken, morphIndex, dictMap) {
+    const clean = (rawToken || '').replace(/[^A-Za-zāēīōūȳĀĒĪŌŪȲ]/g, '');
+    if (!clean) return { raw: rawToken, clean: '', enclitic: null, matches: [] };
+    const norm = normalizeQuery(clean);
+
+    // 1. Direct hit in exact reverse inflection index
+    let hits = morphIndex.get(norm);
+    let enclitic = null;
+    let medievalNote = null;
+
+    // 1B. Medieval / Late Latin spelling fallback (only when direct match misses!)
+    if (!hits || hits.length === 0) {
+      const medCandidates = [];
+      if (norm === 'michi') medCandidates.push(['mihi', '中世纪拼写 michi = mihi']);
+      if (norm === 'nichil') medCandidates.push(['nihil', '中世纪拼写 nichil = nihil']);
+      if (norm.includes('iic')) medCandidates.push([norm.replace(/iic/g, 'ic'), '武加大/后世拼写 -jic- = 古典 -ic-']);
+      if (norm.includes('oe')) medCandidates.push([norm.replace(/oe/g, 'ae'), '历史拼写变体 oe ↔ ae']);
+      if (norm.includes('ch')) medCandidates.push([norm.replace(/ch/g, 'c'), '中世纪拼写变体 ch ↔ c']);
+      if (norm.includes('ci') && /[aeiou]/.test(norm[norm.indexOf('ci') + 2] || '')) {
+        medCandidates.push([norm.replace(/ci([aeiou])/g, 'ti$1'), '中世纪拼写变体 ci ↔ ti']);
+      }
+      // Try ae <-> e medieval monophthongization for missed words
+      if (norm.includes('e') && !norm.includes('ae')) {
+        for (let idx = 0; idx < norm.length; idx++) {
+          if (norm[idx] === 'e') {
+            medCandidates.push([norm.slice(0, idx) + 'ae' + norm.slice(idx + 1), '中世纪单化拼写 e = ae']);
+          }
+        }
+      }
+      for (const [cand, note] of medCandidates) {
+        if (morphIndex.has(cand)) {
+          hits = morphIndex.get(cand);
+          medievalNote = note;
+          break;
+        }
+      }
+    }
+
+    // 2. If not direct hit, check enclitics -que, -ve, -ne
+    if (!hits || hits.length === 0) {
+      if (norm.length > 4 && norm.endsWith('que') && !LEXICAL_QUE.has(norm)) {
+        const base = norm.slice(0, -3);
+        if (morphIndex.has(base)) {
+          hits = morphIndex.get(base);
+          enclitic = { suffix: '-que', meaning: '附着连词“并且、与”（相当于词前加 et）' };
+        }
+      } else if (norm.length > 3 && norm.endsWith('ve') && !LEXICAL_VE.has(norm)) {
+        const base = norm.slice(0, -2);
+        if (morphIndex.has(base)) {
+          hits = morphIndex.get(base);
+          enclitic = { suffix: '-ve', meaning: '附着连词“或者”（相当于 vel）' };
+        }
+      } else if (norm.length > 3 && norm.endsWith('ne') && !LEXICAL_NE.has(norm)) {
+        const base = norm.slice(0, -2);
+        if (morphIndex.has(base)) {
+          hits = morphIndex.get(base);
+          enclitic = { suffix: '-ne', meaning: '疑问附着助词（引导一般疑问句）' };
+        }
+      }
+    }
+
+    // Group hits by entryId; if caller passed macrons, prioritize exact macron-matching forms!
+    const inputHasMacrons = /[āēīōūȳĀĒĪŌŪȲ]/.test(clean);
+    const cleanLowerBase = enclitic ? clean.toLowerCase().slice(0, -enclitic.suffix.length + 1) : clean.toLowerCase();
+    let effectiveHits = hits || [];
+    if (inputHasMacrons && effectiveHits.length > 1) {
+      const exactMacronHits = effectiveHits.filter((h) => h.form && h.form.toLowerCase() === cleanLowerBase);
+      if (exactMacronHits.length > 0) effectiveHits = exactMacronHits;
+    }
+
+    const grouped = new Map();
+    if (effectiveHits.length > 0) {
+      for (const h of effectiveHits) {
+        const entry = dictMap.get(h.entryId);
+        if (!entry) continue;
+        if (!grouped.has(h.entryId)) {
+          grouped.set(h.entryId, { entry, tags: [] });
+        }
+        const g = grouped.get(h.entryId);
+        if (!g.tags.includes(h.tag)) g.tags.push(h.tag);
+      }
+    }
+
+    return {
+      raw: rawToken,
+      clean,
+      ipa: wordToClassicalIPA(clean),
+      ipaEccl: wordToEcclesiasticalIPA(clean),
+      enclitic,
+      medievalNote,
+      hadJ: hasNonClassicalJ(rawToken),
+      matches: Array.from(grouped.values())
+    };
+  }
+
+  /* ========================================================================
+     7. ENDING LOOKUP TABLE (For Grammar Inflection Lab "词尾反查器")
+     ======================================================================== */
+  const ENDING_GUIDE = [
+    { end: '-a', matches: ['I 变格 单数主格/呼格（短 -a）', 'II/III/IV 中性复数主/宾格'] },
+    { end: '-ā', matches: ['I 变格 单数夺格（长 -ā！）', 'I 变位 主动命令式单数（amā!）'] },
+    { end: '-ae', matches: ['I 变格 单数属格 / 单数与格 / 复数主格'] },
+    { end: '-am', matches: ['I 变格 单数宾格', 'III 变位 将来陈述 1s / 现在虚拟 1s（regam）'] },
+    { end: '-ārum', matches: ['I 变格 复数属格'] },
+    { end: '-ās', matches: ['I 变格 复数宾格', 'I 变位 陈述现在主动 2s（amās）', 'III 变位 虚拟现在主动 2s（regās）'] },
+    { end: '-ī', matches: ['II 变格 单数属格 / 复数主格', 'III 变格 单数与格（及 i-干/形容词 单数夺格）', '所有动词 完成陈述主动 1s（amāvī, vēnī）', 'III 变位 现在被动不定式（regī）'] },
+    { end: '-īs', matches: ['I/II 变格 复数与格 / 复数夺格', 'IV 变位 陈述现在主动 2s（audīs）'] },
+    { end: '-ō', matches: ['II 变格 单数与格 / 单数夺格', '所有变位 陈述现在主动 1s（amō, regō）'] },
+    { end: '-ōrum', matches: ['II 变格 复数属格'] },
+    { end: '-ōs', matches: ['II 变格 阳性复数宾格'] },
+    { end: '-um', matches: ['II 变格 单数宾格（阳）/ 单数主宾格（中）', 'III 变格 辅音干复数属格', '目的动名词宾格（amātum）'] },
+    { end: '-us', matches: ['II 变格 单数主格', 'IV 变格 单数主格（短 -us）', 'III 变格 部分中性名词（corpus, tempus）'] },
+    { end: '-ūs', matches: ['IV 变格 单数属格 / 复数主格 / 复数宾格（长 -ūs！）'] },
+    { end: '-is', matches: ['III 变格 单数属格（及部分主格）', 'III 变位 陈述现在主动 2s（regis）'] },
+    { end: '-em', matches: ['III/V 变格 单数宾格', 'I 变位 现在虚拟主动 1s（amem）'] },
+    { end: '-e', matches: ['III 变格 单数夺格（辅音干）', 'II 变格 单数呼格（domine）', 'III 变位 命令式单数（rege）'] },
+    { end: '-ēs', matches: ['III/V 变格 复数主格 / 复数宾格（V 变格亦作单数主格）', 'II 变位 现在 2s / III 变位 将来 2s'] },
+    { end: '-ium', matches: ['III 变格 i-干及形容词 复数属格'] },
+    { end: '-ibus', matches: ['III/IV 变格 复数与格 / 复数夺格'] },
+    { end: '-ēbus', matches: ['V 变格 复数与格 / 复数夺格'] },
+    { end: '-bam/-bās/-bat', matches: ['I–IV 变位 未完成时陈述主动（持续/习惯过去）'] },
+    { end: '-bō/-bis/-bit', matches: ['I/II 变位 将来时陈述主动'] },
+    { end: '-ērunt / -ēre', matches: ['所有动词 完成时陈述主动 3p（-ēre 为诗歌/史家体）'] },
+    { end: '-eram/-erās/-erat', matches: ['所有动词 过去完成时陈述主动'] },
+    { end: '-erim/-erīs/-erit', matches: ['所有动词 完成时虚拟主动（与将来完成仅 1s -erō 不同）'] },
+    { end: '-issem/-issēs/-isset', matches: ['所有动词 过去完成时虚拟主动'] },
+    { end: '-isse', matches: ['所有动词 完成时主动不定式'] },
+    { end: '-ns / -ntis', matches: ['现在主动分词（amāns, regēns）'] },
+    { end: '-ndus / -nda / -ndum', matches: ['动形词（将来被动分词：应当被……的）'] },
+    { end: '-tūrus / -sūrus', matches: ['将来主动分词（将要……的）'] }
+  ];
+
+  global.LatinMorph = {
+    stripMacrons,
+    normalizeQuery,
+    hasNonClassicalJ,
+    wordToClassicalIPA,
+    toClassicalIPA,
+    wordToEcclesiasticalIPA,
+    toEcclesiasticalIPA,
+    explainPronunciationDiffs,
+    declineNoun,
+    declineAdjective,
+    conjugateVerb,
+    buildMorphIndex,
+    analyzeWord,
+    ENDING_GUIDE
+  };
+})(window);
