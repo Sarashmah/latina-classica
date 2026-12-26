@@ -1,0 +1,8 @@
+{
+  "name": "latina-classica",
+  "private": true,
+  "description": "LATĪNA CLASSICA — 古典拉丁语系统学习与原著逐句对照平台",
+  "scripts": {
+    "dev": "node scripts/serve.js"
+  }
+}

@@ -1,6 +1,7 @@
 # Exclude non-public project files from Cloudflare Static Assets
 scripts/
 README.md
+package.json
 .gitignore
 .git/
 .assetsignore
