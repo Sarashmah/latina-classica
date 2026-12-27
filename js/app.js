@@ -13,6 +13,31 @@
 
   const dictMap = new Map(DICT.map((e) => [e.id, e]));
   const morphIndex = Morph.buildMorphIndex(DICT);
+  const irregMap = new Map();
+  DICT.forEach((e) => {
+    const info = Morph.getIrregularInfo(e);
+    if (info) irregMap.set(e.id, info);
+  });
+
+  function irregIcon(tier) {
+    return tier === 'irregular' ? '⚠' : (tier === 'deponent' ? '◆' : '★');
+  }
+  function renderIrregBadge(entry, compact) {
+    const info = entry ? irregMap.get(entry.id) : null;
+    if (!info) return '';
+    const text = compact ? info.shortBadge : info.badge;
+    return `<span class="irreg-badge ${compact ? 'irreg-badge-sm' : ''} tier-${escHtml(info.tier)}" title="${escHtml(info.summary)}">${irregIcon(info.tier)} ${escHtml(text)}</span>`;
+  }
+  function renderIrregBanner(entry) {
+    const info = entry ? irregMap.get(entry.id) : null;
+    if (!info) return '';
+    return `
+      <div class="irreg-banner tier-${escHtml(info.tier)}">
+        <div class="irreg-banner-title">${irregIcon(info.tier)} ${escHtml(info.badge)} — 重点形态提醒</div>
+        <div>${escHtml(info.summary)}</div>
+      </div>
+    `;
+  }
 
   // Flatten grammar lessons for linear navigation & lookup
   const allLessons = [];
@@ -94,6 +119,7 @@
     // Lab state
     labKind: 'noun',
     labSelectedId: '',
+    labOnlyIrreg: false,
     labVerbVoice: 'active',
     labVerbMood: 'indicative',
 
@@ -108,6 +134,7 @@
     dictQuery: '',
     dictPos: 'all',
     dictLetter: 'all',
+    dictFilterIrreg: false,
     dictFilterGreek: false,
     dictFilterDeriv: false,
     dictActiveId: DICT[0] ? DICT[0].id : '',
@@ -503,39 +530,70 @@
   // ---- Inflection Lab ----
   function renderNounTableHtml(entry, dec) {
     if (!dec) return '<p>该名词无规则变格表。</p>';
+    const info = entry ? irregMap.get(entry.id) : null;
+    const nc = info && info.nounCells ? info.nounCells : { sg: {}, pl: {} };
+    let hasHighlightedCell = false;
+    const rowsHtml = dec.cases.map((cName, i) => {
+      const sgTip = nc.sg && nc.sg[i];
+      const plTip = nc.pl && nc.pl[i];
+      if (sgTip || plTip) hasHighlightedCell = true;
+      return `
+        <tr>
+          <td class="row-label">${escHtml(cName)}</td>
+          <td class="lat-cell ${sgTip ? 'cell-irreg' : ''}" ${sgTip ? `title="${escHtml(sgTip)}"` : ''}>${dec.sg[i].html}</td>
+          <td class="lat-cell ${plTip ? 'cell-irreg' : ''}" ${plTip ? `title="${escHtml(plTip)}"` : ''}>${dec.pl[i].html}</td>
+        </tr>
+      `;
+    }).join('');
     return `
+      ${renderIrregBanner(entry)}
       <div class="table-wrap highlight-endings">
         <table class="grammar-table">
           <thead>
             <tr><th>格 (Cāsus)</th><th>单数 (Singulāris)</th><th>复数 (Plūrālis)</th></tr>
           </thead>
-          <tbody>
-            ${dec.cases.map((cName, i) => `
-              <tr>
-                <td class="row-label">${escHtml(cName)}</td>
-                <td class="lat-cell">${dec.sg[i].html}</td>
-                <td class="lat-cell">${dec.pl[i].html}</td>
-              </tr>
-            `).join('')}
-          </tbody>
+          <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-      ${dec.extra && dec.extra.length ? `<p style="font-size:0.84rem;color:#584e43;"><strong>特殊/变体形式：</strong>${dec.extra.map((x) => `<span class="lat">${escHtml(x.form)}</span>（${escHtml(x.label)}）`).join('；')}</p>` : ''}
+      ${hasHighlightedCell ? `<div class="irreg-legend"><span class="irreg-legend-swatch"></span><span>带 ★ 暖金高亮格 = 不规则 / 特殊变格形态（鼠标悬停可看具体原因）</span></div>` : ''}
+      ${dec.extra && dec.extra.length ? `<p style="font-size:0.84rem;color:#584e43;margin-top:0.55rem;"><strong>特殊/变体形式：</strong>${dec.extra.map((x) => `<span class="lat">${escHtml(x.form)}</span>（${escHtml(x.label)}）`).join('；')}</p>` : ''}
     `;
   }
 
   function renderAdjTableHtml(entry, dec) {
     if (!dec) return '<p>该形容词无规则变格表。</p>';
+    const info = entry ? irregMap.get(entry.id) : null;
+    const ac = info && info.adjCells ? info.adjCells : { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} } };
+    let hasHighlightedCell = false;
+    const cellTd = (cellObj, tip) => {
+      if (tip) hasHighlightedCell = true;
+      return `<td class="lat-cell ${tip ? 'cell-irreg' : ''}" ${tip ? `title="${escHtml(tip)}"` : ''}>${cellObj.html}</td>`;
+    };
+    const sgRows = dec.cases.map((c, i) => `
+      <tr>
+        <td class="row-label">${escHtml(c)}</td>
+        ${cellTd(dec.sg.m[i], ac.sg && ac.sg.m && ac.sg.m[i])}
+        ${cellTd(dec.sg.f[i], ac.sg && ac.sg.f && ac.sg.f[i])}
+        ${cellTd(dec.sg.n[i], ac.sg && ac.sg.n && ac.sg.n[i])}
+      </tr>
+    `).join('');
+    const plRows = dec.cases.map((c, i) => `
+      <tr>
+        <td class="row-label">${escHtml(c)}</td>
+        ${cellTd(dec.pl.m[i], ac.pl && ac.pl.m && ac.pl.m[i])}
+        ${cellTd(dec.pl.f[i], ac.pl && ac.pl.f && ac.pl.f[i])}
+        ${cellTd(dec.pl.n[i], ac.pl && ac.pl.n && ac.pl.n[i])}
+      </tr>
+    `).join('');
     return `
+      ${renderIrregBanner(entry)}
       <div class="lab-grid-2">
         <div>
           <h4 style="margin:0 0 0.4rem;color:#8c231f;">单数 (Singulāris)</h4>
           <div class="table-wrap highlight-endings">
             <table class="grammar-table">
               <thead><tr><th>格</th><th>阳性 (m.)</th><th>阴性 (f.)</th><th>中性 (n.)</th></tr></thead>
-              <tbody>
-                ${dec.cases.map((c, i) => `<tr><td class="row-label">${escHtml(c)}</td><td class="lat-cell">${dec.sg.m[i].html}</td><td class="lat-cell">${dec.sg.f[i].html}</td><td class="lat-cell">${dec.sg.n[i].html}</td></tr>`).join('')}
-              </tbody>
+              <tbody>${sgRows}</tbody>
             </table>
           </div>
         </div>
@@ -544,27 +602,28 @@
           <div class="table-wrap highlight-endings">
             <table class="grammar-table">
               <thead><tr><th>格</th><th>阳性 (m.)</th><th>阴性 (f.)</th><th>中性 (n.)</th></tr></thead>
-              <tbody>
-                ${dec.cases.map((c, i) => `<tr><td class="row-label">${escHtml(c)}</td><td class="lat-cell">${dec.pl.m[i].html}</td><td class="lat-cell">${dec.pl.f[i].html}</td><td class="lat-cell">${dec.pl.n[i].html}</td></tr>`).join('')}
-              </tbody>
+              <tbody>${plRows}</tbody>
             </table>
           </div>
         </div>
       </div>
+      ${hasHighlightedCell ? `<div class="irreg-legend"><span class="irreg-legend-swatch"></span><span>带 ★ 暖金高亮格 = 不规则 / 特殊变格形态（鼠标悬停可看具体原因）</span></div>` : ''}
       ${(dec.comp || dec.sup || dec.adv) ? `
-        <div class="callout callout-tip">
-          <span class="callout-title">比较级、最高级与派生副词</span>
-          ${dec.comp ? `• <strong>比较级：</strong><span class="lat">${escHtml(dec.comp)}</span><br/>` : ''}
-          ${dec.sup ? `• <strong>最高级：</strong><span class="lat">${escHtml(dec.sup)}</span><br/>` : ''}
-          ${dec.adv ? `• <strong>副词：</strong><span class="lat">${escHtml(dec.adv)}</span>` : ''}
+        <div class="callout callout-tip" style="margin-top:0.75rem;">
+          <span class="callout-title">比较级、最高级与派生副词 ${(ac.comp || ac.sup || ac.adv) ? '<span class="irreg-badge irreg-badge-sm tier-irregular">⚠ 含不规则比较</span>' : ''}</span>
+          ${dec.comp ? `<div>• <strong>比较级：</strong><span class="lat ${ac.comp ? 'irreg-comp-line' : ''}">${escHtml(dec.comp)}</span></div>` : ''}
+          ${dec.sup ? `<div>• <strong>最高级：</strong><span class="lat ${ac.sup ? 'irreg-comp-line' : ''}">${escHtml(dec.sup)}</span></div>` : ''}
+          ${dec.adv ? `<div>• <strong>副词：</strong><span class="lat ${ac.adv ? 'irreg-comp-line' : ''}">${escHtml(dec.adv)}</span></div>` : ''}
         </div>
       ` : ''}
     `;
   }
 
-  function renderVerbMoodHtml(conj, groupKey, title) {
+  function renderVerbMoodHtml(conj, groupKey, title, entry) {
     const grp = conj[groupKey];
     if (!grp) return `<div class="callout callout-warn">该动词无此语态/语气形态（不及物或异态/缺陷动词）。</div>`;
+    const info = entry ? irregMap.get(entry.id) : null;
+    const vc = info && info.verbCells && info.verbCells[groupKey] ? info.verbCells[groupKey] : {};
     const tenseLabels = {
       pres: '现在时 (Praes.)', impf: '未完成 (Impf.)', fut: '将来时 (Fut.)',
       perf: '完成时 (Perf.)', plup: '过去完成 (Plup.)', futp: '将来完成 (Fut.P.)'
@@ -572,6 +631,20 @@
     const persons = ['1s (ego)', '2s (tū)', '3s (is/ea/id)', '1p (nōs)', '2p (vōs)', '3p (eī)'];
     const tenses = Object.keys(grp).filter((t) => Array.isArray(grp[t]));
     if (!tenses.length) return '';
+    let hasHighlightedCell = false;
+    const bodyRows = persons.map((p, pi) => `
+      <tr>
+        <td class="row-label">${escHtml(p)}</td>
+        ${tenses.map((t) => {
+          const val = grp[t][pi] || '—';
+          const rawTip = vc[t] && vc[t][pi];
+          const isIrregCell = !!rawTip && val !== '—';
+          if (isIrregCell) hasHighlightedCell = true;
+          const tipStr = typeof rawTip === 'string' ? rawTip : (info ? info.badge : '不规则形态');
+          return `<td class="lat-cell ${isIrregCell ? 'cell-irreg' : ''}" ${isIrregCell ? `title="${escHtml(tipStr)}"` : ''}>${escHtml(val)}</td>`;
+        }).join('')}
+      </tr>
+    `).join('');
     return `
       <h4 style="margin:0.4rem 0 0.45rem;color:#8c231f;">${escHtml(title)}</h4>
       <div class="table-wrap">
@@ -579,35 +652,39 @@
           <thead>
             <tr><th>人称</th>${tenses.map((t) => `<th>${escHtml(tenseLabels[t] || t)}</th>`).join('')}</tr>
           </thead>
-          <tbody>
-            ${persons.map((p, pi) => `
-              <tr>
-                <td class="row-label">${escHtml(p)}</td>
-                ${tenses.map((t) => `<td class="lat-cell">${escHtml(grp[t][pi] || '—')}</td>`).join('')}
-              </tr>
-            `).join('')}
-          </tbody>
+          <tbody>${bodyRows}</tbody>
         </table>
       </div>
+      ${hasHighlightedCell ? `<div class="irreg-legend"><span class="irreg-legend-swatch"></span><span>带 ★ 暖金高亮格 = 不规则 / 特殊变位形态（鼠标悬停可看具体原因）</span></div>` : ''}
     `;
   }
 
-  function renderVerbNonFiniteHtml(conj) {
+  function renderVerbNonFiniteHtml(conj, entry) {
     const inf = conj.inf || {};
     const part = conj.part || {};
     const imp = conj.imp || {};
+    const info = entry ? irregMap.get(entry.id) : null;
+    const vc = (info && info.verbCells) || {};
+    let hasHighlightedCell = false;
+    const row = (label, val, tip) => {
+      if (!val) return '';
+      if (tip) hasHighlightedCell = true;
+      const tipStr = typeof tip === 'string' ? tip : (info ? info.badge : '不规则形态');
+      return `<tr><td class="row-label">${escHtml(label)}</td><td class="lat-cell ${tip ? 'cell-irreg' : ''}" ${tip ? `title="${escHtml(tipStr)}"` : ''}>${escHtml(val)}</td></tr>`;
+    };
+    const impStr = imp.sg ? `${imp.sg} / ${imp.pl || '—'}${imp.futSg ? `（将来：${imp.futSg} / ${imp.futPl || ''}）` : ''}` : '';
     return `
       <div class="lab-grid-2">
         <div class="lab-subcard">
           <h4>命令式与不定式 (Imperātīvus & Īnfīnītīva)</h4>
           <table class="grammar-table">
             <tbody>
-              ${imp.sg ? `<tr><td class="row-label">命令式 (2s / 2p)</td><td class="lat-cell">${escHtml(imp.sg)} / ${escHtml(imp.pl || '—')}</td></tr>` : ''}
-              ${inf.presAct ? `<tr><td class="row-label">现在主动不定式</td><td class="lat-cell">${escHtml(inf.presAct)}</td></tr>` : ''}
-              ${inf.presPass ? `<tr><td class="row-label">现在被动不定式</td><td class="lat-cell">${escHtml(inf.presPass)}</td></tr>` : ''}
-              ${inf.perfAct ? `<tr><td class="row-label">完成主动不定式</td><td class="lat-cell">${escHtml(inf.perfAct)}</td></tr>` : ''}
-              ${inf.perfPass ? `<tr><td class="row-label">完成被动不定式</td><td class="lat-cell">${escHtml(inf.perfPass)}</td></tr>` : ''}
-              ${inf.futAct ? `<tr><td class="row-label">将来主动不定式</td><td class="lat-cell">${escHtml(inf.futAct)}</td></tr>` : ''}
+              ${row('命令式 (2s / 2p)', impStr, vc.imp)}
+              ${row('现在主动不定式', inf.presAct, vc.infPresAct)}
+              ${row('现在被动不定式', inf.presPass, vc.infPresPass)}
+              ${row('完成主动不定式', inf.perfAct, vc.infPerfAct)}
+              ${row('完成被动不定式', inf.perfPass, vc.infPerfPass)}
+              ${row('将来主动不定式', inf.futAct, vc.infFutAct)}
             </tbody>
           </table>
         </div>
@@ -615,14 +692,15 @@
           <h4>分词与动形词 (Participia & Gerundīvum)</h4>
           <table class="grammar-table">
             <tbody>
-              ${part.presAct ? `<tr><td class="row-label">现在主动分词</td><td class="lat-cell">${escHtml(part.presAct)}</td></tr>` : ''}
-              ${part.perfPass ? `<tr><td class="row-label">完成被动分词</td><td class="lat-cell">${escHtml(part.perfPass)}</td></tr>` : ''}
-              ${part.futAct ? `<tr><td class="row-label">将来主动分词</td><td class="lat-cell">${escHtml(part.futAct)}</td></tr>` : ''}
-              ${part.gerundive ? `<tr><td class="row-label">动形词 (Gerundīvum)</td><td class="lat-cell">${escHtml(part.gerundive)}</td></tr>` : ''}
+              ${row('现在主动分词', part.presAct, vc.partPresAct)}
+              ${row('完成被动分词', part.perfPass, vc.partPerfPass)}
+              ${row('将来主动分词', part.futAct, vc.partFutAct)}
+              ${row('动形词 (Gerundīvum)', part.gerundive, vc.partGerundive)}
             </tbody>
           </table>
         </div>
       </div>
+      ${hasHighlightedCell ? `<div class="irreg-legend"><span class="irreg-legend-swatch"></span><span>带 ★ 暖金高亮格 = 不规则命令式 / 不定式 / 分词形态（鼠标悬停可看原因）</span></div>` : ''}
     `;
   }
 
@@ -695,12 +773,14 @@
     }
 
     const posFilter = state.labKind === 'noun' ? 'n.' : state.labKind === 'adj' ? 'adj.' : 'v.';
-    const candidates = DICT.filter((e) => {
+    const allCandidates = DICT.filter((e) => {
       if (e.pos !== posFilter) return false;
       if (posFilter === 'n.') return !!Morph.declineNoun(e);
       if (posFilter === 'adj.') return !!Morph.declineAdjective(e);
       return !!Morph.conjugateVerb(e);
     });
+    const irregCount = allCandidates.filter((e) => irregMap.has(e.id)).length;
+    const candidates = state.labOnlyIrreg ? allCandidates.filter((e) => irregMap.has(e.id)) : allCandidates;
 
     const defaults = { noun: 'rex', adj: 'bonus', verb: 'amo' };
     let active = candidates.find((c) => c.id === state.labSelectedId) || candidates.find((c) => c.id === defaults[state.labKind]) || candidates[0];
@@ -719,16 +799,25 @@
     }
 
     selRow.innerHTML = `
-      <label style="font-size:0.86rem;font-weight:600;">选择词条（共 ${candidates.length} 词可实时生成）：</label>
+      <label style="font-size:0.86rem;font-weight:600;">选择词条（共 ${candidates.length} 词）：</label>
       <select id="labWordSelect" class="lab-select">
-        ${candidates.map((c) => `<option value="${escHtml(c.id)}" ${c.id === active.id ? 'selected' : ''}>${escHtml(c.lemma)} — ${escHtml(c.zh.slice(0, 22))}</option>`).join('')}
+        ${candidates.map((c) => {
+          const ir = irregMap.get(c.id);
+          const prefix = ir ? `${irregIcon(ir.tier)} [${ir.shortBadge}] ` : '';
+          return `<option value="${escHtml(c.id)}" ${c.id === active.id ? 'selected' : ''}>${escHtml(prefix + c.lemma)} — ${escHtml(c.zh.slice(0, 20))}</option>`;
+        }).join('')}
       </select>
+      <button class="filter-chip filter-chip-irreg ${state.labOnlyIrreg ? 'active' : ''}" id="labOnlyIrregBtn">⚠ 仅看不规则/特殊 (${irregCount})</button>
       <button class="btn btn-outline btn-sm" id="labOpenInDict">在词典中打开 →</button>
       ${extraControls}
     `;
 
     $('#labWordSelect').addEventListener('change', (e) => {
       state.labSelectedId = e.target.value;
+      renderInflectionLab();
+    });
+    $('#labOnlyIrregBtn').addEventListener('click', () => {
+      state.labOnlyIrreg = !state.labOnlyIrreg;
       renderInflectionLab();
     });
     $('#labOpenInDict').addEventListener('click', () => navigateTo('dictionary', { entryId: active.id }));
@@ -742,6 +831,7 @@
     const headerHtml = `
       <div style="margin-bottom:1rem;padding-bottom:0.75rem;border-bottom:1px solid #dfd5c5;">
         <span class="lat" style="font-size:1.55rem;font-weight:700;">${escHtml(active.lemma)}</span>
+        ${renderIrregBadge(active, false)}
         <span class="lat" style="color:#8c231f;margin-left:0.6rem;">${escHtml(active.parts)}</span>
         <div style="font-family:monospace;font-size:0.82rem;color:#385742;margin-top:0.2rem;">古典 IPA：${escHtml(Morph.wordToClassicalIPA(active.lemma))}</div>
         <div style="font-size:0.9rem;color:#584e43;margin-top:0.25rem;">${escHtml(active.zh)} ${active.note ? `（${escHtml(active.note)}）` : ''}</div>
@@ -754,15 +844,15 @@
       out.innerHTML = headerHtml + renderAdjTableHtml(active, Morph.declineAdjective(active));
     } else {
       const conj = Morph.conjugateVerb(active);
-      let body = '';
+      let body = renderIrregBanner(active);
       if (state.labVerbMood === 'indicative') {
-        body += renderVerbMoodHtml(conj, 'indAct', conj.isDeponent ? '陈述式（异态动词：被动形表主动义）' : '陈述式 · 主动语态 (Indicātīvus Āctīvus)');
-        if (conj.indPass) body += renderVerbMoodHtml(conj, 'indPass', '陈述式 · 被动语态 (Indicātīvus Passīvus)');
+        body += renderVerbMoodHtml(conj, 'indAct', conj.isDeponent ? '陈述式（异态动词：被动形表主动义）' : (conj.isSemiDeponent ? '陈述式（半异态：完成系被动形表主动义）' : (conj.isImpersonal ? '陈述式（无人称：仅第三人称单数）' : '陈述式 · 主动语态 (Indicātīvus Āctīvus)')), active);
+        if (conj.indPass) body += renderVerbMoodHtml(conj, 'indPass', '陈述式 · 被动语态 (Indicātīvus Passīvus)', active);
       } else if (state.labVerbMood === 'subjunctive') {
-        body += renderVerbMoodHtml(conj, 'subjAct', conj.isDeponent ? '虚拟式（异态动词）' : '虚拟式 · 主动语态 (Coniūnctīvus Āctīvus)');
-        if (conj.subjPass) body += renderVerbMoodHtml(conj, 'subjPass', '虚拟式 · 被动语态 (Coniūnctīvus Passīvus)');
+        body += renderVerbMoodHtml(conj, 'subjAct', conj.isDeponent ? '虚拟式（异态动词）' : (conj.isSemiDeponent ? '虚拟式（半异态：完成系被动形表主动义）' : (conj.isImpersonal ? '虚拟式（无人称：仅第三人称单数）' : '虚拟式 · 主动语态 (Coniūnctīvus Āctīvus)')), active);
+        if (conj.subjPass) body += renderVerbMoodHtml(conj, 'subjPass', '虚拟式 · 被动语态 (Coniūnctīvus Passīvus)', active);
       } else {
-        body += renderVerbNonFiniteHtml(conj);
+        body += renderVerbNonFiniteHtml(conj, active);
       }
       out.innerHTML = headerHtml + body;
     }
@@ -842,6 +932,9 @@
     if (letterFilter && letterFilter !== 'all') {
       pool = pool.filter((e) => Morph.normalizeQuery(e.lemma).startsWith(letterFilter.toLowerCase()));
     }
+    if (state.dictFilterIrreg) {
+      pool = pool.filter((e) => irregMap.has(e.id));
+    }
     if (state.dictFilterGreek) {
       pool = pool.filter((e) => !!e.greek);
     }
@@ -860,10 +953,12 @@
       const partsNorm = Morph.normalizeQuery(e.parts);
       let score = 0;
 
+      const irInfo = irregMap.get(e.id);
       if (lemNorm === qNorm) score = 100;
       else if (morphEntryIds.has(e.id)) score = 92;
       else if (lemNorm.startsWith(qNorm)) score = 80;
       else if (e.zh.includes(qRaw) || (e.note && e.note.includes(qRaw))) score = 70;
+      else if (irInfo && (irInfo.badge.includes(qRaw) || irInfo.summary.includes(qRaw))) score = 69;
       else if (partsNorm.includes(qNorm)) score = 60;
       else if (e.greek && (
         e.greek.form.toLowerCase().includes(qLower) ||
@@ -884,7 +979,9 @@
   }
 
   function initDictionaryControls() {
-    $('#dictStatsPill').textContent = `${DICT.length} 核心词条 · ${morphIndex.size.toLocaleString()} 屈折词形`;
+    $('#dictStatsPill').textContent = `${DICT.length} 核心词条 · ${morphIndex.size.toLocaleString()} 屈折词形 · ${irregMap.size} 特殊/不规则词`;
+    const irregChip = $('#dictFilterIrreg');
+    if (irregChip) irregChip.textContent = `⚠ 不规则/特殊词 (${irregMap.size})`;
 
     // Classical Latin Alphabet Bar (visibly marking absence of J!)
     const letters = ['全部', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'NO_J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'];
@@ -911,6 +1008,12 @@
     });
 
     $('#dictPosFilters').addEventListener('click', (e) => {
+      if (e.target.closest('#dictFilterIrreg')) {
+        state.dictFilterIrreg = !state.dictFilterIrreg;
+        $('#dictFilterIrreg').classList.toggle('active', state.dictFilterIrreg);
+        renderDictionaryView();
+        return;
+      }
       if (e.target.closest('#dictFilterGreek')) {
         state.dictFilterGreek = !state.dictFilterGreek;
         $('#dictFilterGreek').classList.toggle('active', state.dictFilterGreek);
@@ -965,6 +1068,7 @@
         bHtml += `</div><div class="morph-tags">` + morph.matches.map((m) => `
           <button class="morph-chip" data-select-entry="${escHtml(m.entry.id)}">
             <strong class="lat">${escHtml(m.entry.lemma)}</strong>
+            ${renderIrregBadge(m.entry, true)}
             <span style="color:#7c7062;">(${escHtml(m.entry.pos)})</span>
             <span style="color:#385742;">${escHtml(m.tags.slice(0, 3).join(' / '))}</span>
           </button>
@@ -987,11 +1091,14 @@
       }
       // Render up to 160 rows cleanly for zero jank
       const visible = results.slice(0, 160);
-      listEl.innerHTML = visible.map((e) => `
-        <div class="dict-row ${e.id === state.dictActiveId ? 'active' : ''}" data-select-entry="${escHtml(e.id)}">
+      listEl.innerHTML = visible.map((e) => {
+        const ir = irregMap.get(e.id);
+        return `
+        <div class="dict-row ${e.id === state.dictActiveId ? 'active' : ''} ${ir ? `is-irreg-row tier-${escHtml(ir.tier)}` : ''}" data-select-entry="${escHtml(e.id)}">
           <div class="dict-row-top">
             <span class="dict-headword">
               ${escHtml(e.lemma)}
+              ${renderIrregBadge(e, true)}
               ${e.greek ? '<span class="mini-badge mini-badge-greek" title="含古希腊语词源">希</span>' : ''}
               ${e.derivatives ? '<span class="mini-badge mini-badge-deriv" title="含英语/罗曼语衍生词">衍</span>' : ''}
               ${e.era ? `<span class="mini-badge mini-badge-era">${escHtml(e.era)}</span>` : ''}
@@ -1001,7 +1108,8 @@
           <div class="dict-parts">${escHtml(e.parts)}</div>
           <div class="dict-zh-brief">${escHtml(e.zh)}</div>
         </div>
-      `).join('') + (results.length > 160 ? `<div style="padding:0.75rem 1rem;font-size:0.8rem;color:#7c7062;text-align:center;">已显示前 160 条，请输入关键词或字母快速筛选全部 ${results.length} 条。</div>` : '');
+      `;
+      }).join('') + (results.length > 160 ? `<div style="padding:0.75rem 1rem;font-size:0.8rem;color:#7c7062;text-align:center;">已显示前 160 条，请输入关键词或字母快速筛选全部 ${results.length} 条。</div>` : '');
     }
 
     renderDictDetail(state.dictActiveId);
@@ -1044,14 +1152,15 @@
           tabs.map((t) => `<button class="filter-chip ${state.dictVerbTab === t.k ? 'active' : ''}" data-dict-vtab="${t.k}">${t.lbl}</button>`).join('') +
           `</div>`;
         const tableHtml = state.dictVerbTab === 'nonfinite'
-          ? renderVerbNonFiniteHtml(conj)
-          : renderVerbMoodHtml(conj, state.dictVerbTab, tabs.find((t) => t.k === state.dictVerbTab).lbl);
-        paradigmHtml = `<div class="detail-section"><h4>完整动词变位表 (Coniugātiō)</h4>${tabBar}${tableHtml}</div>`;
+          ? renderVerbNonFiniteHtml(conj, entry)
+          : renderVerbMoodHtml(conj, state.dictVerbTab, tabs.find((t) => t.k === state.dictVerbTab).lbl, entry);
+        paradigmHtml = `<div class="detail-section"><h4>完整动词变位表 (Coniugātiō)</h4>${renderIrregBanner(entry)}${tabBar}${tableHtml}</div>`;
       }
     } else if (entry.forms && Object.keys(entry.forms).length > 0) {
       paradigmHtml = `
         <div class="detail-section">
           <h4>全部屈折与变体形式</h4>
+          ${renderIrregBanner(entry)}
           <div class="table-wrap"><table class="grammar-table">
             <thead><tr><th>形式</th><th>语法标注</th></tr></thead>
             <tbody>${Object.entries(entry.forms).map(([f, lbl]) => `<tr><td class="lat-cell">${escHtml(f)}</td><td>${escHtml(lbl)}</td></tr>`).join('')}</tbody>
@@ -1066,6 +1175,7 @@
           <div class="detail-lemma">
             ${escHtml(entry.lemma)}
             <span class="pos-pill" style="vertical-align:middle;font-size:0.8rem;">${escHtml(entry.pos)}</span>
+            ${renderIrregBadge(entry, false)}
             ${entry.era ? `<span class="mini-badge mini-badge-era" style="font-size:0.75rem;">${escHtml(entry.era)}</span>` : ''}
           </div>
           <div class="detail-parts">${escHtml(entry.parts)}</div>
@@ -1289,13 +1399,15 @@
       html += analysis.matches.map((m) => {
         const e = m.entry;
         const inVocab = state.vocab.has(e.id);
+        const ir = irregMap.get(e.id);
         return `
           <div class="inspector-entry-card">
             <div class="inspector-entry-head">
-              <span class="inspector-entry-lemma">${escHtml(e.lemma)} ${e.era ? `<span class="mini-badge mini-badge-era">${escHtml(e.era)}</span>` : ''}</span>
+              <span class="inspector-entry-lemma">${escHtml(e.lemma)} ${renderIrregBadge(e, true)} ${e.era ? `<span class="mini-badge mini-badge-era">${escHtml(e.era)}</span>` : ''}</span>
               <span class="pos-pill">${escHtml(e.pos)}</span>
             </div>
             <div class="inspector-entry-parts">${escHtml(e.parts)}</div>
+            ${ir ? `<div class="irreg-inspector-alert tier-${escHtml(ir.tier)}"><strong>${irregIcon(ir.tier)} ${escHtml(ir.badge)}：</strong>${escHtml(ir.summary)}</div>` : ''}
             <div style="margin-bottom:0.45rem;">
               ${m.tags.slice(0, 4).map((t) => `<span class="inspector-analysis-pill">${escHtml(t)}</span>`).join('')}
             </div>
@@ -1347,7 +1459,7 @@
     grid.innerHTML = entries.map((e) => `
       <article class="vocab-card">
         <div class="dict-row-top">
-          <span class="dict-headword">${escHtml(e.lemma)}</span>
+          <span class="dict-headword">${escHtml(e.lemma)} ${renderIrregBadge(e, true)}</span>
           <span class="pos-pill">${escHtml(e.pos)}</span>
         </div>
         <div class="dict-parts">${escHtml(e.parts)}</div>
@@ -1455,6 +1567,7 @@
         <button class="modal-item" data-modal-dict="${escHtml(e.id)}">
           <div>
             <strong class="lat" style="font-size:1.08rem;">${escHtml(e.lemma)}</strong>
+            ${renderIrregBadge(e, true)}
             <span class="pos-pill" style="margin-left:0.35rem;">${escHtml(e.pos)}</span>
             <span style="font-size:0.84rem;color:#584e43;margin-left:0.5rem;">${escHtml(e.zh.slice(0, 44))}</span>
           </div>

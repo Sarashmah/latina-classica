@@ -2665,3 +2665,203 @@ kbd {
   background: #fcf4f3;
   color: var(--rubrica-dark);
 }
+
+/* ==========================================================================
+   PROMINENT IRREGULAR & SPECIAL INFLECTION INDICATORS
+   ========================================================================== */
+.filter-chip-irreg {
+  border-color: #df9a62;
+  color: #9a2a12;
+  background: #fff3e0;
+  font-weight: 600;
+}
+.filter-chip-irreg:hover {
+  border-color: #b83b18;
+  background: #ffe8c7;
+}
+.filter-chip-irreg.active {
+  background: #b03016;
+  border-color: #b03016;
+  color: #fff;
+}
+
+.irreg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  padding: 0.14rem 0.56rem;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+  margin-left: 0.35rem;
+  white-space: nowrap;
+}
+.irreg-badge-sm {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.67rem;
+  border-radius: 5px;
+  margin-left: 0.28rem;
+}
+
+.irreg-badge.tier-irregular {
+  background: #ffefd9;
+  color: #9e220f;
+  border: 1.5px solid #dd7c3e;
+  box-shadow: 0 1px 2px rgba(158, 34, 15, 0.12);
+}
+.irreg-badge.tier-deponent {
+  background: #f5eafb;
+  color: #63247a;
+  border: 1.5px solid #b584cb;
+  box-shadow: 0 1px 2px rgba(99, 36, 122, 0.1);
+}
+.irreg-badge.tier-special {
+  background: #fdf6dc;
+  color: #7d4e08;
+  border: 1.5px solid #d4a63f;
+}
+
+/* Subtle left stripe for irregular rows in Dictionary list */
+.dict-row.is-irreg-row {
+  border-left: 3.5px solid #dd7c3e;
+  background: linear-gradient(90deg, rgba(255, 241, 217, 0.42) 0%, transparent 48%);
+}
+.dict-row.is-irreg-row.tier-deponent {
+  border-left-color: #a66cc2;
+  background: linear-gradient(90deg, rgba(245, 234, 251, 0.42) 0%, transparent 48%);
+}
+.dict-row.is-irreg-row.tier-special {
+  border-left-color: #d4a63f;
+  background: linear-gradient(90deg, rgba(253, 246, 220, 0.4) 0%, transparent 48%);
+}
+.dict-row.is-irreg-row.active {
+  background: var(--rubrica-soft);
+  border-left-color: var(--rubrica);
+}
+
+/* Prominent Callout Banner above Irregular Paradigm Tables */
+.irreg-banner {
+  margin: 0 0 0.9rem;
+  padding: 0.78rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid #df9254;
+  border-left: 5px solid #b82d16;
+  background: linear-gradient(135deg, #fff7ea 0%, #ffeed6 100%);
+  color: #5e1d0d;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  box-shadow: 0 2px 8px rgba(184, 45, 22, 0.08);
+}
+.irreg-banner.tier-deponent {
+  border-color: #be92d3;
+  border-left-color: #6b2985;
+  background: linear-gradient(135deg, #faf4fd 0%, #f2e5f9 100%);
+  color: #421854;
+  box-shadow: 0 2px 8px rgba(107, 41, 133, 0.08);
+}
+.irreg-banner.tier-special {
+  border-color: #dcb65a;
+  border-left-color: #9e6b12;
+  background: linear-gradient(135deg, #fffdf2 0%, #faf0cf 100%);
+  color: #573a08;
+}
+.irreg-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+  margin-bottom: 0.22rem;
+}
+
+/* Cell-level Irregular Highlight inside Paradigm Tables */
+.grammar-table td.cell-irreg {
+  position: relative;
+  background: #fff3d4 !important;
+  color: #8f1d10 !important;
+  font-weight: 700;
+  box-shadow: inset 3.5px 0 0 #c93b1a;
+  cursor: help;
+}
+.grammar-table td.cell-irreg::after {
+  content: '★';
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.62rem;
+  color: #c93b1a;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.grammar-table td.cell-irreg .end {
+  color: #a81c0e;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+.grammar-table tr:hover td.cell-irreg {
+  background: #ffe8b5 !important;
+}
+
+.irreg-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 6px;
+  background: #fff6e0;
+  border: 1px solid #e4bc68;
+  font-size: 0.78rem;
+  color: #7c3f0c;
+  font-weight: 500;
+}
+.irreg-legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 12px;
+  background: #fff3d4;
+  border-left: 3px solid #c93b1a;
+  border-radius: 2px;
+}
+
+/* Highlighted irregular comparison/adverb lines */
+.irreg-comp-line {
+  display: inline-block;
+  padding: 0.1rem 0.48rem;
+  margin: 0.12rem 0;
+  border-radius: 5px;
+  background: #fff1cf;
+  border: 1px solid #dfa24a;
+  color: #8f1d10;
+  font-weight: 600;
+}
+
+/* Prominent Irregular Alert inside Reader Word Inspector */
+.irreg-inspector-alert {
+  margin: 0.35rem 0 0.5rem;
+  padding: 0.42rem 0.62rem;
+  border-radius: 6px;
+  background: #fff4df;
+  border: 1px solid #e19758;
+  border-left: 3.5px solid #b82d16;
+  color: #6b1f0e;
+  font-size: 0.78rem;
+  line-height: 1.48;
+}
+.irreg-inspector-alert.tier-deponent {
+  background: #f7eefb;
+  border-color: #c298d6;
+  border-left-color: #6b2985;
+  color: #461a59;
+}
+.irreg-inspector-alert.tier-special {
+  background: #fdf8e3;
+  border-color: #dcba64;
+  border-left-color: #9c6a12;
+  color: #5b3d08;
+}

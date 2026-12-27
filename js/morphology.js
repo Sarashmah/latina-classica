@@ -1703,6 +1703,7 @@
     { end: '-ae', matches: ['I 变格 单数属格 / 单数与格 / 复数主格'] },
     { end: '-am', matches: ['I 变格 单数宾格', 'III 变位 将来陈述 1s / 现在虚拟 1s（regam）'] },
     { end: '-ārum', matches: ['I 变格 复数属格'] },
+    { end: '-ābus', matches: ['I 变格 少数阴性词不规则复数与/夺格（fīliābus, deābus，以别于阳性 -īs）'] },
     { end: '-ās', matches: ['I 变格 复数宾格', 'I 变位 陈述现在主动 2s（amās）', 'III 变位 虚拟现在主动 2s（regās）'] },
     { end: '-ī', matches: ['II 变格 单数属格 / 复数主格', 'III 变格 单数与格（及 i-干/形容词 单数夺格）', '所有动词 完成陈述主动 1s（amāvī, vēnī）', 'III 变位 现在被动不定式（regī）'] },
     { end: '-īs', matches: ['I/II 变格 复数与格 / 复数夺格', 'IV 变位 陈述现在主动 2s（audīs）'] },
@@ -1718,6 +1719,7 @@
     { end: '-ēs', matches: ['III/V 变格 复数主格 / 复数宾格（V 变格亦作单数主格）', 'II 变位 现在 2s / III 变位 将来 2s'] },
     { end: '-ium', matches: ['III 变格 i-干及形容词 复数属格'] },
     { end: '-ibus', matches: ['III/IV 变格 复数与格 / 复数夺格'] },
+    { end: '-ubus', matches: ['IV 变格 少数词不规则复数与/夺格（arcubus, lacubus, portubus, tribubus）'] },
     { end: '-ēbus', matches: ['V 变格 复数与格 / 复数夺格'] },
     { end: '-bam/-bās/-bat', matches: ['I–IV 变位 未完成时陈述主动（持续/习惯过去）'] },
     { end: '-bō/-bis/-bit', matches: ['I/II 变位 将来时陈述主动'] },
@@ -1731,6 +1733,451 @@
     { end: '-tūrus / -sūrus', matches: ['将来主动分词（将要……的）'] }
   ];
 
+  /* ========================================================================
+     8. IRREGULARITY CLASSIFIER & CELL-LEVEL HIGHLIGHT ENGINE
+     ======================================================================== */
+  const IRREG_NOUN_DETAILS = {
+    'vis': {
+      badge: '不规则名词', shortBadge: '不规则', tier: 'irregular',
+      summary: '高度不规则：单数属/与格极罕用，单数宾/夺作 vim / vī；复数换词干为 vīr-（vīrēs, vīrium, vīribus）。',
+      sg: { 1: '单数属格古典极罕用', 2: '单数与格古典极罕用', 3: '纯 i-干宾格 -im', 4: '纯 i-干夺格 -ī' },
+      pl: { 0: '复数换词干 vīr-', 1: 'i-干复属 -ium', 2: '复数换词干 vīr-', 3: '复数换词干 vīr-', 4: '复数换词干 vīr-', 5: '复数换词干 vīr-' }
+    },
+    'domus': {
+      badge: '不规则名词', shortBadge: '不规则', tier: 'irregular',
+      summary: '第二/第四变格混合：单夺常作 domō（II），复宾常作 domōs（II），方位格作 domī（在家）。',
+      sg: { 4: '借用第二变格单夺 -ō（偶作 domū）' },
+      pl: { 1: '第四变格 domuum / 第二变格 domōrum', 3: '常借用第二变格复宾 domōs（偶作 domūs）' }
+    },
+    'deus': {
+      badge: '不规则名词', shortBadge: '不规则', tier: 'irregular',
+      summary: '单数呼格作 deus（不作 dee）；复数主格与复数与/夺格古典多缩合为 dī / dīs（亦作 diī, deī / diīs, deīs）。',
+      sg: { 5: '不规则呼格 deus（非 dee）' },
+      pl: { 0: '古典缩合复主 dī（亦作 diī / deī）', 2: '古典缩合复与 dīs（亦作 diīs / deīs）', 4: '古典缩合复夺 dīs（亦作 diīs / deīs）', 5: '缩合复呼 dī' }
+    },
+    'caelum': {
+      badge: '异类复数', shortBadge: '不规则', tier: 'irregular',
+      summary: '异类名词（Heterogeneous）：单数为中性 caelum，复数转为阳性 caelī, caelōrum, caelōs（不作 caela）。',
+      sg: {},
+      pl: { 0: '复数转为阳性 caelī（非 caela！）', 3: '复数转为阳性 caelōs（非 caela！）', 5: '阳性复呼 caelī' }
+    },
+    'locus': {
+      badge: '异类复数', shortBadge: '不规则', tier: 'irregular',
+      summary: '复数分义：loca（中性复数）表“地域、处所”；locī（阳性复数）表“书卷中的段落、论题”。',
+      sg: {},
+      pl: { 0: 'loca（中性·处所）vs. locī（阳性·段落）', 3: 'loca（中性）vs. locōs（阳性）', 5: 'loca / locī' }
+    },
+    'iocus': {
+      badge: '异类复数', shortBadge: '不规则', tier: 'irregular',
+      summary: '复数兼有阳性 iocī / iocōs 与中性 ioca 两套形态。',
+      sg: {},
+      pl: { 0: '兼有阳性 iocī 与中性 ioca', 3: '兼有阳性 iocōs 与中性 ioca' }
+    },
+    'pelagus': {
+      badge: '不规则中性 -us', shortBadge: '不规则', tier: 'irregular',
+      summary: '罕见以 -us 结尾的第二变格中性词（单主/宾皆作 pelagus，非 pelagum）；复数取希腊式 pelagē。',
+      sg: { 0: '罕见第二变格中性 -us', 3: '中性宾格同主格 pelagus（非 pelagum）', 5: 'pelagus' },
+      pl: { 0: '希腊式中性复数 pelagē', 3: '希腊式中性复数 pelagē', 5: '希腊式复数 pelagē' }
+    },
+    'vulgus': {
+      badge: '不规则中性 -us', shortBadge: '不规则', tier: 'irregular',
+      summary: '罕见以 -us 结尾的第二变格中性词（单主/宾作 vulgus，非 vulgum），仅用单数。',
+      sg: { 0: '罕见第二变格中性 -us', 3: '中性宾格同主格 vulgus（偶作阳性 vulgum）', 5: 'vulgus' },
+      pl: {}
+    },
+    'chaos': {
+      badge: '希腊缺陷名词', shortBadge: '不规则', tier: 'irregular',
+      summary: '希腊借词缺陷中性名词：古典主要使用主/宾格 Chaos 与夺格 Chaō，无复数。',
+      sg: { 0: '希腊中性 -os', 1: '属格罕用', 3: '同主格 Chaos', 4: '夺格 Chaō' },
+      pl: {}
+    },
+    'cor': {
+      badge: '缺陷复属', shortBadge: '特殊', tier: 'special',
+      summary: '第三变格中性名词，古典时期无复数属格（晚期偶作 cordium）。',
+      sg: {},
+      pl: { 1: '古典无复数属格（晚期偶作 cordium）' }
+    },
+    'respublica': {
+      badge: '双词复合变格', shortBadge: '不规则', tier: 'irregular',
+      summary: '由第五变格 rēs 与第一变格形容词 pūblica 复合而成，变格时前后两部分必须同步变化。',
+      sg: { 0: 'rēs + pūblica', 1: 'reī + pūblicae 同步变格', 2: 'reī + pūblicae 同步变格', 3: 'rem + pūblicam 同步变格', 4: 'rē + pūblicā 同步变格', 5: 'rēs + pūblica' },
+      pl: { 0: '同步复数变格', 1: 'rērum + pūblicārum', 2: 'rēbus + pūblicīs', 3: 'rēs + pūblicās', 4: 'rēbus + pūblicīs', 5: '同步复数变格' }
+    },
+    'requies': {
+      badge: '三/五混合变格', shortBadge: '不规则', tier: 'irregular',
+      summary: '第三与第五变格混合：属格多用第三变格 requiētis，宾格与夺格常用第五变格 requiem / requiē。',
+      sg: { 1: '多用第三变格 requiētis（偶作 requiēī）', 2: '第三变格 requiētī', 3: '第五变格 requiem（亦作 requiētem）', 4: '第五变格 requiē（亦作 requiēte）' },
+      pl: {}
+    },
+    'spes': {
+      badge: '缺陷复数', shortBadge: '特殊', tier: 'special',
+      summary: '第五变格名词，古典复数仅见主/宾格 spēs，无复数属/与/夺格（全第五变格仅 diēs、rēs 复数完整）。',
+      sg: {},
+      pl: { 1: '古典无复数属格', 2: '古典无复数与格', 4: '古典无复数夺格' }
+    },
+    'iuppiter': {
+      badge: '不规则词干', shortBadge: '不规则', tier: 'irregular',
+      summary: '主/呼格 Iuppiter（原由 *Diou-pater 合音而来），其余各格词干陡变为 Iov-（无 j！）。',
+      sg: { 1: '不规则词干 Iov-', 2: '不规则词干 Iov-', 3: '不规则词干 Iov-', 4: '不规则词干 Iov-' },
+      pl: {}
+    },
+    'nemo': {
+      badge: '补足型不规则', shortBadge: '不规则', tier: 'irregular',
+      summary: '单数属格与夺格古典散文借用代词性形容词 nūllus 的形式（nūllīus / nūllō），无复数。',
+      sg: { 1: '古典借用 nūllīus（不用 nēminis）', 4: '古典借用 nūllō（不用 nēmine）' },
+      pl: {}
+    },
+    'nihil': {
+      badge: '不变格 / 补足型', shortBadge: '不规则', tier: 'irregular',
+      summary: '主/宾格为不变格 nihil（诗歌缩合 nīl），属/与/夺格古典以 nūlla rēs 补足。',
+      sg: { 1: '以 nūllīus reī 补足', 2: '以 nūllī reī 补足', 4: '以 nūllā rē 补足' },
+      pl: {}
+    },
+    'iter': {
+      badge: '不规则词干', shortBadge: '不规则', tier: 'irregular',
+      summary: '主/宾格为 iter，其余全部格词干扩增为不规则的 itiner-（itineris, itinera）。',
+      sg: { 1: '不规则扩增词干 itiner-', 2: '不规则扩增词干 itiner-', 4: '不规则扩增词干 itiner-' },
+      pl: { 0: '不规则词干 itiner-', 1: '不规则词干 itiner-', 2: '不规则词干 itiner-', 3: '不规则词干 itiner-', 4: '不规则词干 itiner-', 5: '不规则词干 itiner-' }
+    },
+    'senex': {
+      badge: '不规则词干', shortBadge: '不规则', tier: 'irregular',
+      summary: '主格作 senex，斜格词干缩短为 sen-（非 i-干，复数属格作 senum）。',
+      sg: { 1: '不规则词干 sen-', 2: '不规则词干 sen-', 3: '不规则词干 sen-', 4: '不规则词干 sen-' },
+      pl: { 1: '非 i-干复属 senum（非 senium）' }
+    }
+  };
+
+  const ALL_6 = { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true };
+
+  function getIrregularInfo(entry) {
+    if (!entry) return null;
+    const key = normalizeQuery(entry.lemma);
+    const plain = stripMacrons(entry.lemma).toLowerCase();
+
+    // ---- NOUNS ----
+    if (entry.pos === 'n.') {
+      if (IRREG_NOUN_DETAILS[key]) {
+        const d = IRREG_NOUN_DETAILS[key];
+        return {
+          isIrregular: true, tier: d.tier, badge: d.badge, shortBadge: d.shortBadge,
+          summary: d.summary,
+          nounCells: { sg: d.sg || {}, pl: d.pl || {} }
+        };
+      }
+      if (entry.decl === '1' && (entry.datAblPlAbus || FIRST_DECL_ABUS.has(key))) {
+        const form = entry.stem + 'ābus';
+        return {
+          isIrregular: true, tier: 'irregular', badge: '不规则 · -ābus', shortBadge: '不规则',
+          summary: `复数与格与复数夺格不作常规 -īs，而作 ${form}，用以区别第二变格对应阳性词（如 fīliīs / dīs）。`,
+          nounCells: { sg: {}, pl: { 2: `第一变格 -ābus 例外（非 ${entry.stem}īs！）`, 4: `第一变格 -ābus 例外（非 ${entry.stem}īs！）` } }
+        };
+      }
+      if ((entry.decl === '4' || entry.decl === '4n') && (entry.datAblPlUbus || FOURTH_DECL_UBUS.has(key))) {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '不规则 · -ubus', shortBadge: '不规则',
+          summary: `第四变格少数词复数与/夺格作 -ubus（而非 -ibus）。`,
+          nounCells: { sg: {}, pl: { 2: '第四变格 -ubus 例外', 4: '第四变格 -ubus 例外' } }
+        };
+      }
+      if (entry.decl === '1' && !entry.plOnly && (plain.endsWith('as') || plain.endsWith('es') || plain.endsWith('e'))) {
+        return {
+          isIrregular: true, tier: 'special', badge: '希腊第一变格', shortBadge: '希腊格',
+          summary: `希腊语借词第一变格（主格 -${entry.lemma.slice(-2)}），单数主/属/宾/呼格保留古希腊式词尾。`,
+          nounCells: { sg: { 0: '希腊第一变格词尾', 1: '希腊式属格', 3: '希腊式宾格 (-ān/-ēn)', 4: '希腊式夺格', 5: '希腊式呼格' }, pl: {} }
+        };
+      }
+      if (entry.decl === '2' && (key === 'filius' || key === 'genius')) {
+        return {
+          isIrregular: true, tier: 'special', badge: '特殊呼格 -ī', shortBadge: '特殊格',
+          summary: `单数呼格缩合为 ${entry.stem.slice(0, -1)}ī（不作 -ie），且重音保持原音节不变。`,
+          nounCells: { sg: { 5: '缩合单数呼格 -ī（非 -ie！）' }, pl: {} }
+        };
+      }
+      if (entry.decl === '2' && !entry.plOnly && plain.endsWith('os')) {
+        return {
+          isIrregular: true, tier: 'special', badge: '希腊第二变格', shortBadge: '希腊格',
+          summary: '希腊第二变格阴性岛名（主格 -os，宾格常作 -on）。',
+          nounCells: { sg: { 0: '希腊主格 -os', 3: '希腊式宾格 -on' }, pl: {} }
+        };
+      }
+      if (entry.pureIStem) {
+        return {
+          isIrregular: true, tier: 'special', badge: '纯 i-干特殊', shortBadge: '特殊格',
+          summary: `第三变格纯 i-干名词：单数宾格可作 ${entry.stem}im，单数夺格可作 ${entry.stem}ī。`,
+          nounCells: { sg: { 3: '纯 i-干宾格 -im', 4: '纯 i-干夺格 -ī' }, pl: {} }
+        };
+      }
+      if (entry.greekAccA) {
+        return {
+          isIrregular: true, tier: 'special', badge: '希腊宾格 -a', shortBadge: '希腊格',
+          summary: `希腊借词第三变格，单数宾格古典常用希腊式 ${entry.stem}a。`,
+          nounCells: { sg: { 3: '希腊式单数宾格 -a' }, pl: {} }
+        };
+      }
+      if (entry.decl === '5' && entry.noObliquePl) {
+        return {
+          isIrregular: true, tier: 'special', badge: '第五变格缺陷复数', shortBadge: '缺陷复',
+          summary: '第五变格除 diēs、rēs 外，古典时期其余词均无复数属/与/夺格。',
+          nounCells: { sg: {}, pl: { 1: '古典无复属格', 2: '古典无复与格', 4: '古典无复夺格' } }
+        };
+      }
+      if (entry.plOnly) {
+        return {
+          isIrregular: true, tier: 'special', badge: '仅用复数 (Pl. tantum)', shortBadge: '仅复数',
+          summary: '复数专有名词（Plūrālia tantum）：古典拉丁语中仅有复数形式，无单数。',
+          nounCells: { sg: {}, pl: {} }
+        };
+      }
+      if (entry.decl === '3' && ['pater', 'mater', 'frater', 'iuvenis', 'panis', 'sedes', 'volucris'].includes(key)) {
+        return {
+          isIrregular: true, tier: 'special', badge: '非 i-干例外', shortBadge: '特殊格',
+          summary: `虽形似等音节，实为辅音干（非 i-干）：复数属格作 ${entry.stem}um（而非 -ium）。`,
+          nounCells: { sg: {}, pl: { 1: `非 i-干例外：复属作 ${entry.stem}um` } }
+        };
+      }
+      if (!entry.decl && entry.forms && Object.keys(entry.forms).length > 0 && /不变格|不规则|希腊/.test((entry.parts || '') + (entry.note || ''))) {
+        return {
+          isIrregular: true, tier: 'special', badge: '不规则 / 不变格', shortBadge: '特殊',
+          summary: entry.note || '该名词为不变格或特殊外源变格形态。',
+          nounCells: { sg: {}, pl: {} }
+        };
+      }
+      return null;
+    }
+
+    // ---- ADJECTIVES ----
+    if (entry.pos === 'adj.') {
+      if (entry.adjType === '12pronom') {
+        const isAlius = key === 'alius';
+        return {
+          isIrregular: true, tier: 'irregular', badge: '代词性变格 (ŪNUS NAUTA)', shortBadge: '不规则',
+          summary: isAlius
+            ? 'ŪNUS NAUTA 九词之一：中性主/宾格作 aliud（非 alium），单数属格常借用 alterīus（罕 alīus），单数与格作 aliī。'
+            : 'ŪNUS NAUTA 九词之一：单数三性属格一律作 -īus，单数三性与格一律作 -ī。',
+          adjCells: {
+            sg: {
+              m: { 1: '代词性单属 -īus', 2: '代词性单与 -ī' },
+              f: { 1: '代词性单属 -īus（非 -ae）', 2: '代词性单与 -ī（非 -ae）' },
+              n: isAlius
+                ? { 0: '不规则中性主格 aliud', 1: '借用 alterīus / alīus', 2: '代词性单与 aliī', 3: '不规则中性宾格 aliud' }
+                : { 1: '代词性单属 -īus', 2: '代词性单与 -ī' }
+            },
+            pl: { m: {}, f: {}, n: {} }
+          }
+        };
+      }
+      if (key === 'meus') {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '不规则呼格 mī', shortBadge: '不规则',
+          summary: '阳性单数呼格不规则作 mī（如 mī Lūcilī, mī fīlī，绝不作 mee！）。',
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} } }
+        };
+      }
+      if (entry.consStem) {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '辅音干特殊形容词', shortBadge: '不规则',
+          summary: `少数非 i-干第三类形容词：${entry.ablSgI ? '单数夺格作 -ī，但' : '单数夺格作 -e（非 -ī），'}复数属格作 -um（非 -ium）${entry.noNeutPl ? '，古典无中性复数' : '，中性复数作 -a（非 -ia）'}。`,
+          adjCells: {
+            sg: {
+              m: entry.ablSgI ? {} : { 4: '辅音干单夺 -e（非 -ī）' },
+              f: entry.ablSgI ? {} : { 4: '辅音干单夺 -e（非 -ī）' },
+              n: entry.ablSgI ? {} : { 4: '辅音干单夺 -e（非 -ī）' }
+            },
+            pl: {
+              m: { 1: '辅音干复属 -um（非 -ium）' },
+              f: { 1: '辅音干复属 -um（非 -ium）' },
+              n: entry.noNeutPl
+                ? { 0: '古典无中性复数', 1: '辅音干复属 -um', 3: '古典无中性复数' }
+                : { 0: '辅音干中复 -a（非 -ia）', 1: '辅音干复属 -um（非 -ium）', 3: '辅音干中复 -a（非 -ia）' }
+            },
+            comp: !!entry.comp, sup: !!entry.sup
+          }
+        };
+      }
+      if (entry.comp || entry.sup) {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '不规则比较级', shortBadge: '不规则比',
+          summary: `比较级 / 最高级不规则：${entry.comp ? '比较级 ' + entry.comp : ''}${entry.comp && entry.sup ? '；' : ''}${entry.sup ? '最高级 ' + entry.sup : ''}${entry.adv ? '；副词 ' + entry.adv : ''}。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} }, comp: !!entry.comp, sup: !!entry.sup, adv: !!entry.adv }
+        };
+      }
+      if (['facilis', 'difficilis', 'similis', 'dissimilis', 'humilis', 'gracilis'].includes(plain)) {
+        return {
+          isIrregular: true, tier: 'special', badge: '特殊最高级 -limus', shortBadge: '特殊比',
+          summary: `六个 -limus 最高级形容词之一：最高级作 ${entry.stem}limus（非 -issimus）。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} }, sup: true }
+        };
+      }
+      const sPlain = stripMacrons(entry.stem || '').toLowerCase();
+      if (entry.adjType === '12' && !entry.noComp && /[eiu]$/.test(sPlain) && !sPlain.endsWith('qu')) {
+        return {
+          isIrregular: true, tier: 'special', badge: '迂回比较级', shortBadge: '特殊比',
+          summary: `词干以元音结尾（-eus / -ius / -uus），古典不加 -ior/-issimus，改用 magis ${entry.lemma} / maximē ${entry.lemma}。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} }, comp: true, sup: true }
+        };
+      }
+      if (entry.adjType === '12' && !entry.noComp && /(dic|fic|vol)$/.test(sPlain)) {
+        return {
+          isIrregular: true, tier: 'special', badge: '特殊比较 -entior', shortBadge: '特殊比',
+          summary: `以 -dicus / -ficus / -volus 结尾，比较级与最高级作 ${entry.stem}entior / ${entry.stem}entissimus。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} }, comp: true, sup: true }
+        };
+      }
+      if (entry.plOnly) {
+        return {
+          isIrregular: true, tier: 'special', badge: '仅用复数', shortBadge: '仅复数',
+          summary: '该形容词/数词古典仅用复数形式，无单数变格。',
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} } }
+        };
+      }
+      return null;
+    }
+
+    // ---- VERBS ----
+    if (entry.pos === 'v.') {
+      const irrKey = (!entry.conj && IRREGULAR_VERBS[key]) ? key : entry.irrBase;
+      if (irrKey) {
+        if (irrKey === 'odi' || irrKey === 'coepi') {
+          return {
+            isIrregular: true, tier: 'irregular', badge: '缺陷动词 (仅完成系)', shortBadge: '缺陷',
+            summary: irrKey === 'odi'
+              ? '缺陷动词（Verbum dēfectīvum）：仅有完成系统形态，但完成时表“现在意义（我恨）”，过去完成时表过去意义。'
+              : '缺陷动词：仅有完成系统形态（无现在/未完成/将来时），配被动不定式时自身亦作被动 coeptus sum。',
+            verbCells: { indAct: { perf: ALL_6 }, infPerfAct: true }
+          };
+        }
+        if (irrKey === 'do') {
+          return {
+            isIrregular: true, tier: 'irregular', badge: '不规则 · 短 a 动词', shortBadge: '不规则',
+            summary: '罕见短 a 第一变位不规则动词：dare, damus, datis, date, dabam, dabō, datus 皆为短 a，唯独 dās、dā 为长 ā！',
+            verbCells: {
+              indAct: { pres: { 1: '唯一长 ā（dās）', 3: '短 a（非 -āmus！）', 4: '短 a（非 -ātis！）' }, impf: ALL_6, fut: ALL_6 },
+              subjAct: { impf: ALL_6 },
+              imp: '单数 dā 长 ā，复数 date 短 a！',
+              infPresAct: '短 a 不定式（非 -āre！）',
+              partPerfPass: '短 a 分词（非 -ātus！）'
+            }
+          };
+        }
+        if (irrKey === 'fero') {
+          const isComp = key !== 'fero';
+          return {
+            isIrregular: true, tier: 'irregular', badge: isComp ? '不规则复合动词 (ferō)' : '核心不规则动词', shortBadge: '不规则',
+            summary: isComp
+              ? `ferō 复合不规则动词：现在系 2s/3s/2p 及不定式脱落连接元音（-fers/-fert/-ferre），且三套词干（现在/完成/分词）发生词首同化。`
+              : '七大核心不规则动词之一：现在陈述 2s/3s/2p（fers, fert, fertis）、命令式（fer, ferte）与不定式（ferre, ferrī）脱落连接元音，完成干与分词干异根补足（tulī, lātum）。',
+            verbCells: {
+              indAct: { pres: { 1: '无主题元音 -fers', 2: '无主题元音 -fert', 4: '无主题元音 -fertis' }, perf: ALL_6 },
+              indPass: { pres: { 1: '无主题元音 -ferris', 2: '无主题元音 -fertur' } },
+              subjAct: { impf: ALL_6 }, subjPass: { impf: ALL_6 },
+              imp: '不规则短命令式 -fer / -ferte',
+              infPresAct: '无连接元音不定式 -ferre',
+              infPresPass: '不规则被动不定式 -ferrī',
+              partPerfPass: '异根分词词干 -lātus'
+            }
+          };
+        }
+        if (irrKey === 'orior') {
+          return {
+            isIrregular: true, tier: 'deponent', badge: '混合不规则异态', shortBadge: '不规则',
+            summary: '第三/第四变位混合异态动词：现在陈述按第三变位（oreris, oritur, oriuntur），不定式按第四变位（orīrī），将来主动分词不规则作 oritūrus。',
+            verbCells: {
+              indAct: { pres: { 1: '第三变位短 e (oreris)', 2: '第三变位短 i (oritur)', 3: '第三变位短 i (orimur)' } },
+              subjAct: { impf: ALL_6 },
+              infPresAct: '第四变位异态不定式 orīrī',
+              partFutAct: '不规则将来主动分词 oritūrus（非 ortūrus）'
+            }
+          };
+        }
+        const verbSummaries = {
+          'sum': '拉丁语最核心系动词与不规则动词：现在陈述（sum, es, est…）、现在虚拟（sim…）、将来命令式（estō）与完成干（fuī）均高度不规则。',
+          'possum': 'potis + sum 缩合不规则动词：s 前同化为 pos-（possum, posse），元音前作 pot-（potes, poteram），完成干作 potu-。',
+          'volo': '核心不规则动词：现在陈述 2s/3s/2p（vīs, vult, vultis）、不定式 velle 与现在虚拟 velim 高度不规则，无命令式。',
+          'nolo': 'nōn + volō 缩合不规则动词：nōn vīs / nōn vult、不定式 nōlle、现在虚拟 nōlim，命令式 nōlī / nōlīte 用于否定祈使。',
+          'malo': 'magis + volō 缩合不规则动词：māvīs, māvult, mālumus, mālle, mālim，无命令式。',
+          'eo': '核心不规则动词：元音前词干作 e-（eō, eunt, eam, euntis），辅音前作 ī-（īs, īmus, ībam, ībō, īre），完成 2s/2p 缩合长音 īstī / īstis。',
+          'fio': '充当裸词 faciō 的现在系统被动语态：词干 fī- 长音（仅 fit 及 -er- 前 fierem / fierī 缩短为短 i），完成系作 factus sum。'
+        };
+        return {
+          isIrregular: true, tier: 'irregular', badge: key !== irrKey ? `不规则复合动词 (${irrKey})` : '核心不规则动词', shortBadge: '不规则',
+          summary: verbSummaries[irrKey] || '核心不规则动词及其复合词。',
+          verbCells: {
+            indAct: { pres: ALL_6, ...(irrKey === 'eo' ? { impf: ALL_6, fut: ALL_6, perf: { 1: '长 ī 缩合 īstī', 4: '长 ī 缩合 īstis' } } : {}) },
+            subjAct: { pres: ALL_6, impf: ALL_6 },
+            imp: '不规则命令式',
+            infPresAct: '不规则不定式',
+            ...(irrKey === 'eo' ? { partPresAct: '不规则分词词干 iēns, euntis' } : {})
+          }
+        };
+      }
+      if (entry.semiDep) {
+        return {
+          isIrregular: true, tier: 'deponent', badge: '半异态动词 (Sēmidēpōnēns)', shortBadge: '半异态',
+          summary: '四大半异态动词之一：现在系统为主动形态，完成系统转为被动形态（完成分词 + sum）却表主动意义！',
+          verbCells: {
+            indAct: { perf: ALL_6, plup: ALL_6, futp: ALL_6 },
+            subjAct: { perf: ALL_6, plup: ALL_6 },
+            partPerfPass: '半异态完成分词表主动义'
+          }
+        };
+      }
+      if (entry.impersonal) {
+        return {
+          isIrregular: true, tier: 'special', badge: '无人称动词 (Impersōnāle)', shortBadge: '无人称',
+          summary: '无人称动词：各时态仅使用第三人称单数（无 1s/2s 及复数，无命令式）。',
+          verbCells: { indAct: { pres: { 2: '仅用第三人称单数' }, perf: { 2: '仅用第三人称单数' } } }
+        };
+      }
+      if (key === 'facio') {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '不规则被动 / 短命令式', shortBadge: '不规则',
+          summary: '单数命令式脱落 -e 作 fac；现在系统无 *facior，完整借用不规则动词 fīō / fierī 充当被动语态！',
+          verbCells: {
+            indPass: { pres: ALL_6, impf: ALL_6, fut: ALL_6 },
+            subjPass: { pres: ALL_6, impf: ALL_6 },
+            imp: '四大不规则短命令式之一：fac（非 face！）',
+            infPresPass: '被动不定式借用 fierī（非 *facī！）'
+          }
+        };
+      }
+      if (entry.conj && entry.conj.endsWith('d')) {
+        const hasIrregFut = !!IRREG_FUT_PART[key] || !!entry.futPartStem;
+        return {
+          isIrregular: true, tier: 'deponent', badge: hasIrregFut ? '异态 · 不规则将来分词' : '异态动词 (Dēpōnēns)', shortBadge: '异态',
+          summary: hasIrregFut
+            ? `异态动词（被动形态表主动意义），且将来主动分词不规则作 ${entry.futPartStem || IRREG_FUT_PART[key]}ūrus！`
+            : '异态动词：全部人称变化采用被动形态，但一律表达主动意义（完成分词亦表主动义）。',
+          verbCells: hasIrregFut ? { partFutAct: `不规则将来主动分词 ${entry.futPartStem || IRREG_FUT_PART[key]}ūrus` } : {}
+        };
+      }
+      if (entry.conj === '3' && entry.presStem && (entry.presStem.endsWith('dīc') || entry.presStem.endsWith('dūc'))) {
+        return {
+          isIrregular: true, tier: 'special', badge: '不规则短命令式', shortBadge: '短命令',
+          summary: `单数命令式脱落词尾 -e，不规则作 ${entry.presStem}（而非 ${entry.presStem}e）。`,
+          verbCells: { imp: `不规则短命令式 ${entry.presStem}（脱落 -e）` }
+        };
+      }
+      if (IRREG_FUT_PART[key] || entry.futPartStem) {
+        const fStem = entry.futPartStem || IRREG_FUT_PART[key];
+        return {
+          isIrregular: true, tier: 'special', badge: '不规则将来分词', shortBadge: '特殊分词',
+          summary: `将来主动分词词干异于常规完成分词词干，不规则作 ${fStem}ūrus, -a, -um。`,
+          verbCells: { partFutAct: `不规则将来主动分词 ${fStem}ūrus`, infFutAct: `不规则将来不定式 ${fStem}ūrus esse` }
+        };
+      }
+      if (!entry.conj && entry.forms && Object.keys(entry.forms).length > 0) {
+        return {
+          isIrregular: true, tier: 'irregular', badge: '缺陷 / 不规则动词', shortBadge: '缺陷',
+          summary: entry.note || '缺陷或特殊外源动词，仅保留部分屈折形态。',
+          verbCells: {}
+        };
+      }
+      return null;
+    }
+
+    return null;
+  }
+
   global.LatinMorph = {
     stripMacrons,
     normalizeQuery,
@@ -1743,6 +2190,7 @@
     declineNoun,
     declineAdjective,
     conjugateVerb,
+    getIrregularInfo,
     buildMorphIndex,
     analyzeWord,
     ENDING_GUIDE
