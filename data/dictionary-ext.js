@@ -398,8 +398,10 @@
       'ūnusquisque': '阳单主格', 'ūnaquaeque': '阴单主格', 'ūnumquodque': '中单主/宾格', 'ūnumquemque': '阳单宾格'
     }),
     N('uterus', 'uterus, uterī (m.)', '2', 'uter', '胎腹、子宫', '第二变格'),
-    O('uterque', 'uterque, utraque, utrumque', 'pron.', '两者都、双方各自', 'uter + -que（属 utrīusque，与 utrīque）', {
-      'uterque': '阳单主格', 'utraque': '阴单主格', 'utrumque': '中单主/宾格', 'utrīusque': '单属格 (三性)', 'utrīque': '单与格'
+    O('uterque', 'uterque, utraque, utrumque', 'pron.', '两者都、双方各自（uter + -que，仅前部变格）', '属格 utrīusque，与格 utrīque；《皇皇圣体》prōcēdentī ab utrōque', {
+      'uterque': '阳单主格', 'utraque': '阴单主/夺格', 'utrumque': '中单主宾/阳单宾格',
+      'utrīusque': '单属格 (三性)', 'utrīque': '单与格 (三性) / 阳复主格', 'utramque': '阴单宾格',
+      'utrōque': '阳/中单夺格', 'utrōsque': '阳复宾格', 'utrāsque': '阴复宾格', 'utrīsque': '复与/夺格'
     }),
     A('vagus', 'vagus, -a, -um', '12', 'vag', '漫游的、飘泊无定的、变幻的', '第一/二类形容词'),
     O('valdē', 'valdē', 'adv.', '极其、非常、甚为（valde bona 甚善）', '由 validē 缩合'),

@@ -76,7 +76,7 @@
     // ================= F, G, H =================
     N('factor', 'factor, factōris (m.)', '3', 'factōr', '创造者、制造者、行事者（《信经》factōrem caelī et terrae）', '由 faciō 派生'),
     N('frūctus', 'frūctus, frūctūs (m.)', '4', 'frūct', '果实、收获、成果、享用之益（《圣母经》frūctus ventris tuī）', '第四变格阳性，与 fruor 同根'),
-    V('gemō', 'gemō, gemere, gemuī, gemitum', '3', 'gem', 'gemu', 'gemit', '呻吟、哀叹、低吟悲鸣', '第三变位'),
+    V('gemō', 'gemō, gemere, gemuī, gemitum', '3', 'gem', 'gemu', 'gemit', '呻吟、哀叹、低吟悲鸣', '第三变位', { intrans: true }),
     N('generātiō', 'generātiō, generātiōnis (f.)', '3', 'generātiōn', '世代、生育、宗族谱系', '由 generō 派生'),
     V('gignō', 'gignō, gignere, genuī, genitum', '3', 'gign', 'genu', 'genit', '生育、产生、孕育（完成分词 genitus 受生的）', '重叠加词根 *gi-gn-ō（与希腊 γίγνομαι 同源）'),
     V('glōrificō', 'glōrificō, glōrificāre, glōrificāvī, glōrificātum', '1', 'glōrific', 'glōrificāv', 'glōrificāt', '显扬、归荣耀于、赞美荣耀', 'glōria + faciō，译借希腊语 δοξάζω', { era: '晚期/教会' }),
@@ -143,15 +143,9 @@
     O('simul', 'simul', 'adv.', '同时、一同、一起；simul atque 一……就……', '时间副词'),
     V('stō', 'stō, stāre, stetī, statum', '1', 'st', 'stet', 'stat', '站立、伫立、矗立、坚定不移（《圣母悼歌》Stābat Māter）', '第一变位，完成时重叠词干 stetī', { intrans: true }),
     N('supplēmentum', 'supplēmentum, supplēmentī (n.)', '2n', 'supplēment', '补充、补足、增援（《皇皇圣体》praestet fidēs supplēmentum）', '由 suppleō 派生'),
-    V('suspīrō', 'suspīrō, suspīrāre, suspīrāvī, suspīrātum', '1', 'suspīr', 'suspīrāv', 'suspīrāt', '长叹、叹息、深切渴慕', 'sub + spīrō'),
+    V('suspīrō', 'suspīrō, suspīrāre, suspīrāvī, suspīrātum', '1', 'suspīr', 'suspīrāv', 'suspīrāt', '长叹、叹息、深切渴慕', 'sub + spīrō', { intrans: true }),
 
-    // ================= U, V =================
-    O('uterque', 'uterque, utraque, utrumque', 'pron.', '二者、双方、两者都（uter + -que，仅前部变格）', '《皇皇圣体》prōcēdentī ab utrōque', {
-      'uterque': '阳单主格', 'utraque': '阴单主/夺格', 'utrumque': '中单主宾/阳单宾格',
-      'utrīusque': '单属格 (三性)', 'utrīque': '单与格 (三性) / 阳复主格', 'utramque': '阴单宾格',
-      'utrōque': '阳/中单夺格', 'utrōsque': '阳复宾格',
-      'utrāsque': '阴复宾格', 'utrīsque': '复与/夺格'
-    }),
+    // ================= V =================
     N('vallēs', 'vallēs, vallis (f.)', '3i', 'vall', '山谷、溪谷、幽谷（亦作 vallis；《又圣母经》lacrimārum valle）', '第三变格 i-干阴性', {
       forms: { 'vallis': '单数主格 (常见变体)' }
     }),
@@ -162,4 +156,7 @@
 
   if (!Array.isArray(global.LATIN_DICTIONARY)) global.LATIN_DICTIONARY = [];
   global.LATIN_DICTIONARY.push(...LEXT);
+  global.LATIN_DICTIONARY.sort((a, b) =>
+    global.LatinMorph.normalizeQuery(a.lemma).localeCompare(global.LatinMorph.normalizeQuery(b.lemma))
+  );
 })(window);

@@ -123,12 +123,20 @@
     labVerbVoice: 'active',
     labVerbMood: 'indicative',
 
-    // Quiz state
+    // Quiz & Dynamic Drill state
+    quizMode: 'mcq', // 'mcq' | 'drill'
     quizCategory: '全部',
     quizQuestions: [],
     quizIdx: 0,
     quizScore: 0,
     quizAnswered: false,
+    drillFilter: 'all', // 'all' | 'noun' | 'adj' | 'verb' | 'irreg'
+    drillCurrent: null,
+    drillAnswered: false,
+    drillHintShown: false,
+    drillStreak: 0,
+    drillCorrect: 0,
+    drillTotal: 0,
 
     // Dictionary state
     dictQuery: '',
@@ -137,8 +145,10 @@
     dictFilterIrreg: false,
     dictFilterGreek: false,
     dictFilterDeriv: false,
+    dictPageSize: 160,
     dictActiveId: DICT[0] ? DICT[0].id : '',
     dictVerbTab: 'indAct',
+    modalActiveIdx: 0,
 
     // Classics Reader state
     activeEra: 'all',
@@ -196,6 +206,99 @@
     return showMacrons ? text : Morph.stripMacrons(text);
   }
 
+  /* ========================================================================
+     PRONUNCIATION AUDIO SYNTHESIS (Web Speech API) & THEME CONTROLLER
+     ======================================================================== */
+  const LS_THEME = 'latina_classica_theme_v1';
+
+  function updateThemeButton() {
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    const icon = $('#themeToggleIcon');
+    const btn = $('#themeToggleBtn');
+    if (icon) icon.textContent = isDark ? '☀' : '🌙';
+    if (btn) btn.title = isDark ? '切换为羊皮纸日间主题' : '切换为黑曜石夜间护眼主题';
+  }
+
+  function initTheme() {
+    updateThemeButton();
+    const btn = $('#themeToggleBtn');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem(LS_THEME, next); } catch (_) {}
+        updateThemeButton();
+        showToast(next === 'dark' ? '已切换至夜间护眼主题' : '已切换至羊皮纸日间主题');
+      });
+    }
+  }
+
+  function latinToSpeakable(rawText, mode) {
+    const plain = Morph.stripMacrons(rawText || '').replace(/[—–]/g, ' ');
+    if (mode === 'eccl') {
+      // Italian TTS naturally renders c/g+e/i -> tʃ/dʒ, sc+e/i -> ʃ, gn -> ɲ, v -> v, silent h
+      return plain
+        .replace(/([aA])e/g, 'e')
+        .replace(/([oO])e/g, 'e')
+        .replace(/ph/gi, 'f')
+        .replace(/th/gi, 't')
+        .replace(/ch/gi, 'k')
+        .replace(/y/gi, 'i')
+        .replace(/([^stx])ti([aeiou])/gi, '$1zi$2')
+        .replace(/j/gi, 'i');
+    }
+    // Classical phonetic approximation for TTS (hard c/g, w-like v, diphthongs)
+    return plain
+      .replace(/qu/gi, 'ku')
+      .replace(/c([ei])/gi, 'k$1')
+      .replace(/g([ei])/gi, 'gh$1')
+      .replace(/ae/gi, 'ai')
+      .replace(/oe/gi, 'oi')
+      .replace(/ph/gi, 'p')
+      .replace(/th/gi, 't')
+      .replace(/ch/gi, 'k')
+      .replace(/v/gi, 'u')
+      .replace(/j/gi, 'i');
+  }
+
+  function speakLatin(rawText, mode, triggerBtn) {
+    if (!('speechSynthesis' in window)) {
+      showToast('当前浏览器不支持原生语音合成（SpeechSynthesis），请参考 IPA 音标。');
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      $$('.speak-btn.speaking').forEach((b) => b.classList.remove('speaking'));
+      const text = latinToSpeakable(rawText, mode);
+      const utter = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices() || [];
+      const langPrefs = mode === 'eccl' ? ['it-IT', 'it', 'es-ES', 'la'] : ['it-IT', 'es-ES', 'de-DE', 'it'];
+      let chosen = null;
+      for (const lp of langPrefs) {
+        chosen = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lp.toLowerCase()));
+        if (chosen) break;
+      }
+      if (chosen) utter.voice = chosen;
+      utter.lang = mode === 'eccl' ? 'it-IT' : (chosen ? chosen.lang : 'it-IT');
+      utter.rate = 0.85;
+      if (triggerBtn) {
+        triggerBtn.classList.add('speaking');
+        utter.onend = () => triggerBtn.classList.remove('speaking');
+        utter.onerror = () => triggerBtn.classList.remove('speaking');
+      }
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      showToast('语音播放初始化失败，请稍后重试。');
+    }
+  }
+
+  function renderSpeakBtn(text, mode, label) {
+    const tip = mode === 'eccl'
+      ? '教会拉丁语试听（基于意大利语语音合成）'
+      : '古典拉丁语近似试听（精准发音请以严式 IPA 为准）';
+    return `<button class="speak-btn" type="button" data-speak-text="${escHtml(text)}" data-speak-mode="${escHtml(mode)}" title="${escHtml(tip)}" aria-label="${escHtml(tip)}">🔊${label ? ' ' + escHtml(label) : ''}</button>`;
+  }
+
   function tokenizeLatinHtml(text, showMacrons) {
     const parts = text.split(/([A-Za-zāēīōūȳĀĒĪŌŪȲ]+)/);
     return parts.map((p) => {
@@ -208,8 +311,117 @@
   }
 
   /* ========================================================================
-     NAVIGATION
+     NAVIGATION & URL HASH DEEP-LINKING
      ======================================================================== */
+  let suppressHashSync = false;
+
+  function buildCurrentHash() {
+    if (state.view === 'home') return '#home';
+    if (state.view === 'notebook') return '#notebook';
+    if (state.view === 'grammar') {
+      if (state.grammarTab === 'lab') {
+        return `#grammar/lab/${encodeURIComponent(state.labKind)}${state.labSelectedId ? '/' + encodeURIComponent(state.labSelectedId) : ''}`;
+      }
+      if (state.grammarTab === 'quiz') {
+        return state.quizMode === 'drill' ? '#grammar/drill' : '#grammar/quiz';
+      }
+      return `#grammar/${encodeURIComponent(state.activeLessonId || '')}`;
+    }
+    if (state.view === 'dictionary') {
+      return `#dictionary/${encodeURIComponent(state.dictActiveId || '')}`;
+    }
+    if (state.view === 'classics') {
+      return `#classics/${encodeURIComponent(state.activeWorkId || '')}${state.focusedSentenceNum ? '/' + encodeURIComponent(state.focusedSentenceNum) : ''}`;
+    }
+    return '#home';
+  }
+
+  function syncUrlHash(replace) {
+    if (suppressHashSync) return;
+    const targetHash = buildCurrentHash();
+    if (window.location.hash === targetHash) return;
+    try {
+      if (replace) history.replaceState(null, '', targetHash);
+      else history.pushState(null, '', targetHash);
+    } catch (_) {
+      window.location.hash = targetHash;
+    }
+  }
+
+  function applyHashRoute() {
+    const raw = (window.location.hash || '').replace(/^#\/?/, '');
+    if (!raw) return;
+    const parts = raw.split('/').map((s) => {
+      try { return decodeURIComponent(s); } catch (_) { return s; }
+    });
+    const [seg0, seg1, seg2, seg3] = parts;
+    suppressHashSync = true;
+    try {
+      if (seg0 === 'home') {
+        navigateTo('home', { fromHash: true });
+      } else if (seg0 === 'notebook') {
+        navigateTo('notebook', { fromHash: true });
+      } else if (seg0 === 'dictionary') {
+        navigateTo('dictionary', { entryId: seg1 || undefined, fromHash: true });
+      } else if (seg0 === 'classics') {
+        navigateTo('classics', { workId: seg1 || undefined, sentenceNum: seg2 || undefined, fromHash: true });
+      } else if (seg0 === 'grammar') {
+        if (seg1 === 'lab') {
+          state.grammarTab = 'lab';
+          if (seg2 && ['noun', 'adj', 'verb', 'ending', 'pron'].includes(seg2)) state.labKind = seg2;
+          if (seg3) state.labSelectedId = seg3;
+          navigateTo('grammar', { fromHash: true });
+        } else if (seg1 === 'quiz') {
+          state.grammarTab = 'quiz';
+          state.quizMode = 'mcq';
+          navigateTo('grammar', { fromHash: true });
+        } else if (seg1 === 'drill') {
+          state.grammarTab = 'quiz';
+          state.quizMode = 'drill';
+          navigateTo('grammar', { fromHash: true });
+        } else {
+          navigateTo('grammar', { lessonId: seg1 || undefined, fromHash: true });
+        }
+      }
+    } finally {
+      suppressHashSync = false;
+    }
+  }
+
+  function syncDictFilterControlsUI() {
+    const inp = $('#dictSearchInput');
+    if (inp) inp.value = state.dictQuery;
+    const clearBtn = $('#dictClearBtn');
+    if (clearBtn) clearBtn.hidden = !state.dictQuery;
+    $$('#dictPosFilters .filter-chip[data-pos]').forEach((b) => b.classList.toggle('active', b.dataset.pos === state.dictPos));
+    const irBtn = $('#dictFilterIrreg');
+    if (irBtn) irBtn.classList.toggle('active', state.dictFilterIrreg);
+    const grBtn = $('#dictFilterGreek');
+    if (grBtn) grBtn.classList.toggle('active', state.dictFilterGreek);
+    const drBtn = $('#dictFilterDeriv');
+    if (drBtn) drBtn.classList.toggle('active', state.dictFilterDeriv);
+    $$('#dictAlphaBar .alpha-btn').forEach((b) => b.classList.toggle('active', b.dataset.letter === state.dictLetter));
+  }
+
+  function ensureEntryVisibleInDictFilters(entryId) {
+    const entry = dictMap.get(entryId);
+    if (!entry) return;
+    let changed = false;
+    if (state.dictPos !== 'all' && entry.pos !== state.dictPos) { state.dictPos = 'all'; changed = true; }
+    if (state.dictLetter !== 'all' && !Morph.normalizeQuery(entry.lemma).startsWith(state.dictLetter.toLowerCase())) { state.dictLetter = 'all'; changed = true; }
+    if (state.dictFilterIrreg && !irregMap.has(entry.id)) { state.dictFilterIrreg = false; changed = true; }
+    if (state.dictFilterGreek && !entry.greek) { state.dictFilterGreek = false; changed = true; }
+    if (state.dictFilterDeriv && !entry.derivatives) { state.dictFilterDeriv = false; changed = true; }
+    if (state.dictQuery.trim()) {
+      const check = searchDictionary(state.dictQuery, state.dictPos, state.dictLetter);
+      if (!check.results.some((r) => r.id === entryId)) {
+        state.dictQuery = '';
+        changed = true;
+      }
+    }
+    if (changed) syncDictFilterControlsUI();
+  }
+
   function navigateTo(view, opts) {
     state.view = view;
     $$('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === view));
@@ -224,16 +436,17 @@
       }
       renderGrammarView();
     } else if (view === 'dictionary') {
+      if (opts && typeof opts.query === 'string') {
+        state.dictQuery = opts.query;
+        state.dictPageSize = 160;
+        syncDictFilterControlsUI();
+      }
       if (opts && opts.entryId && dictMap.has(opts.entryId)) {
+        ensureEntryVisibleInDictFilters(opts.entryId);
         state.dictActiveId = opts.entryId;
         state.dictVerbTab = 'indAct';
       }
-      if (opts && typeof opts.query === 'string') {
-        state.dictQuery = opts.query;
-        const inp = $('#dictSearchInput');
-        if (inp) inp.value = opts.query;
-      }
-      renderDictionaryView();
+      renderDictionaryView({ scrollToActive: !!(opts && opts.entryId) });
     } else if (view === 'classics') {
       if (opts && opts.workId) {
         state.activeWorkId = opts.workId;
@@ -253,6 +466,8 @@
     } else if (view === 'notebook') {
       renderNotebookView();
     }
+
+    if (!opts || !opts.fromHash) syncUrlHash(false);
 
     if (!opts || !opts.keepScroll) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -345,6 +560,7 @@
           <button class="modal-item" data-jump-entry="${escHtml(e.id)}">
             <div>
               <strong class="lat" style="font-size:1.1rem;">${escHtml(e.lemma)}</strong>
+              ${renderIrregBadge(e, true)}
               <span class="pos-pill" style="margin-left:0.4rem;">${escHtml(e.pos)}</span>
               <div style="font-size:0.82rem;color:#584e43;">${escHtml(e.zh)}</div>
             </div>
@@ -391,7 +607,9 @@
   function renderDailySententia() {
     const s = DAILY_SENTENTIAE[state.sententiaIdx];
     $('#sententiaLatin').innerHTML = tokenizeLatinHtml(s.latin, true);
-    $('#sententiaIpa').textContent = '古典复原：/' + Morph.toClassicalIPA(s.latin) + '/   ·   教会拉丁：/' + Morph.toEcclesiasticalIPA(s.latin) + '/';
+    $('#sententiaIpa').innerHTML =
+      `<span>古典复原：/${escHtml(Morph.toClassicalIPA(s.latin))}/</span> ${renderSpeakBtn(s.latin, 'classical', '古典')} &nbsp;·&nbsp; ` +
+      `<span>教会拉丁：/${escHtml(Morph.toEcclesiasticalIPA(s.latin))}/</span> ${renderSpeakBtn(s.latin, 'eccl', '教会')}`;
     $('#sententiaZh').textContent = s.zh;
     $('#sententiaSource').textContent = '—— ' + s.source;
   }
@@ -411,11 +629,17 @@
       outputEl.innerHTML = `
         <div class="dual-ipa-grid">
           <div class="ipa-pill-card ipa-classical">
-            <span class="ipa-pill-label">古典复原发音 (Prōnūntiātiō Restitūta)</span>
+            <div class="ipa-card-head">
+              <span class="ipa-pill-label">古典复原发音 (Prōnūntiātiō Restitūta)</span>
+              ${renderSpeakBtn(val, 'classical', '试听')}
+            </div>
             <span class="ipa-pill-val">${escHtml(clsIpa)}</span>
           </div>
           <div class="ipa-pill-card ipa-eccl">
-            <span class="ipa-pill-label">教会拉丁发音 (Prōnūntiātiō Ecclēsiastica)</span>
+            <div class="ipa-card-head">
+              <span class="ipa-pill-label">教会拉丁发音 (Prōnūntiātiō Ecclēsiastica)</span>
+              ${renderSpeakBtn(val, 'eccl', '试听')}
+            </div>
             <span class="ipa-pill-val">${escHtml(eccIpa)}</span>
           </div>
         </div>
@@ -731,7 +955,7 @@
       selRow.innerHTML = `
         <label style="font-size:0.86rem;font-weight:600;">输入词尾或任意拉丁变格/变位词：</label>
         <input type="text" id="labEndingInput" class="lab-input" placeholder="如 -ibus / -ōrum / abūtēre / rēgibus / virumque…" value="" />
-        <span style="font-size:0.8rem;color:#7c7062;">同时检索经典词尾表与 31,000+ 词形索引</span>
+        <span style="font-size:0.8rem;color:#7c7062;">同时检索经典词尾表与 ${morphIndex.size.toLocaleString()} 条精确词形索引</span>
       `;
       const renderEndingResults = (q) => {
         const cleanQ = (q || '').trim();
@@ -847,10 +1071,14 @@
       let body = renderIrregBanner(active);
       if (state.labVerbMood === 'indicative') {
         body += renderVerbMoodHtml(conj, 'indAct', conj.isDeponent ? '陈述式（异态动词：被动形表主动义）' : (conj.isSemiDeponent ? '陈述式（半异态：完成系被动形表主动义）' : (conj.isImpersonal ? '陈述式（无人称：仅第三人称单数）' : '陈述式 · 主动语态 (Indicātīvus Āctīvus)')), active);
-        if (conj.indPass) body += renderVerbMoodHtml(conj, 'indPass', '陈述式 · 被动语态 (Indicātīvus Passīvus)', active);
+        if (conj.indPass) {
+          body += renderVerbMoodHtml(conj, 'indPass', conj.isImpersonalPassive ? '陈述式 · 无人称被动（不及物动词仅用第三人称单数中性，如 pugnātur / ventum est）' : '陈述式 · 被动语态 (Indicātīvus Passīvus)', active);
+        }
       } else if (state.labVerbMood === 'subjunctive') {
         body += renderVerbMoodHtml(conj, 'subjAct', conj.isDeponent ? '虚拟式（异态动词）' : (conj.isSemiDeponent ? '虚拟式（半异态：完成系被动形表主动义）' : (conj.isImpersonal ? '虚拟式（无人称：仅第三人称单数）' : '虚拟式 · 主动语态 (Coniūnctīvus Āctīvus)')), active);
-        if (conj.subjPass) body += renderVerbMoodHtml(conj, 'subjPass', '虚拟式 · 被动语态 (Coniūnctīvus Passīvus)', active);
+        if (conj.subjPass) {
+          body += renderVerbMoodHtml(conj, 'subjPass', conj.isImpersonalPassive ? '虚拟式 · 无人称被动（仅第三人称单数中性）' : '虚拟式 · 被动语态 (Coniūnctīvus Passīvus)', active);
+        }
       } else {
         body += renderVerbNonFiniteHtml(conj, active);
       }
@@ -858,7 +1086,7 @@
     }
   }
 
-  // ---- Interactive Grammar Quiz ----
+  // ---- Interactive Grammar Quiz & Unlimited Dynamic Inflection Drill ----
   function startQuiz(cat) {
     state.quizCategory = cat;
     const pool = cat === '全部' ? QUIZ_BANK : QUIZ_BANK.filter((q) => q.category === cat);
@@ -869,7 +1097,199 @@
     renderQuizView();
   }
 
+  function pickRandom(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function generateDrillQuestion(filter) {
+    const pools = {
+      noun: DICT.filter((e) => e.pos === 'n.' && Morph.declineNoun(e)),
+      adj: DICT.filter((e) => e.pos === 'adj.' && Morph.declineAdjective(e)),
+      verb: DICT.filter((e) => e.pos === 'v.' && Morph.conjugateVerb(e))
+    };
+    let candidates = [];
+    if (filter === 'irreg') {
+      candidates = [...pools.noun, ...pools.adj, ...pools.verb].filter((e) => irregMap.has(e.id));
+    } else if (filter === 'noun' || filter === 'adj' || filter === 'verb') {
+      candidates = pools[filter];
+    } else {
+      // Blend irregular & regular entries so drills stay rich and challenging
+      const all = [...pools.noun, ...pools.adj, ...pools.verb];
+      const irregOnly = all.filter((e) => irregMap.has(e.id));
+      candidates = Math.random() < 0.45 && irregOnly.length ? irregOnly : all;
+    }
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const entry = pickRandom(candidates);
+      if (!entry) break;
+      const ir = irregMap.get(entry.id);
+
+      if (entry.pos === 'n.') {
+        const dec = Morph.declineNoun(entry);
+        if (!dec) continue;
+        const slots = [];
+        const irregSlots = [];
+        for (const numKey of ['sg', 'pl']) {
+          const numZh = numKey === 'sg' ? '单数' : '复数';
+          dec[numKey].forEach((cell, ci) => {
+            if (!cell.text || cell.text === '—' || cell.text.startsWith('(')) return;
+            if (numKey === 'sg' && ci === 0) return; // don't trivially ask Nom Sg
+            const item = { label: `${numZh} ${dec.cases[ci]}`, answer: cell.text };
+            slots.push(item);
+            if (ir && ir.nounCells && ir.nounCells[numKey] && ir.nounCells[numKey][ci]) irregSlots.push(item);
+          });
+        }
+        const chosen = (filter === 'irreg' && irregSlots.length) ? pickRandom(irregSlots) : pickRandom(slots);
+        if (chosen) return { entry, targetLabel: chosen.label, expected: chosen.answer };
+      } else if (entry.pos === 'adj.') {
+        const dec = Morph.declineAdjective(entry);
+        if (!dec) continue;
+        const slots = [];
+        const irregSlots = [];
+        const gZh = { m: '阳性', f: '阴性', n: '中性' };
+        for (const numKey of ['sg', 'pl']) {
+          const numZh = numKey === 'sg' ? '单数' : '复数';
+          for (const g of ['m', 'f', 'n']) {
+            dec[numKey][g].forEach((cell, ci) => {
+              if (!cell.text || cell.text === '—') return;
+              if (numKey === 'sg' && g === 'm' && ci === 0) return;
+              const item = { label: `${gZh[g]} · ${numZh} ${dec.cases[ci]}`, answer: cell.text };
+              slots.push(item);
+              if (ir && ir.adjCells && ir.adjCells[numKey] && ir.adjCells[numKey][g] && ir.adjCells[numKey][g][ci]) irregSlots.push(item);
+            });
+          }
+        }
+        if (dec.comp) {
+          const compNom = dec.comp.split(',')[0].trim();
+          const item = { label: '比较级（阳性单数主格）', answer: compNom };
+          slots.push(item);
+          if (ir && ir.adjCells && ir.adjCells.comp) irregSlots.push(item);
+        }
+        if (dec.sup) {
+          const supNom = dec.sup.split(',')[0].trim();
+          const item = { label: '最高级（阳性单数主格）', answer: supNom };
+          slots.push(item);
+          if (ir && ir.adjCells && ir.adjCells.sup) irregSlots.push(item);
+        }
+        if (dec.adv) {
+          const item = { label: '派生副词', answer: dec.adv };
+          slots.push(item);
+          if (ir && ir.adjCells && ir.adjCells.adv) irregSlots.push(item);
+        }
+        const chosen = (filter === 'irreg' && irregSlots.length) ? pickRandom(irregSlots) : pickRandom(slots);
+        if (chosen) return { entry, targetLabel: chosen.label, expected: chosen.answer };
+      } else if (entry.pos === 'v.') {
+        const conj = Morph.conjugateVerb(entry);
+        if (!conj) continue;
+        const tenseZh = { pres: '现在时', impf: '未完成时', fut: '将来时', perf: '完成时', plup: '过去完成时', futp: '将来完成时' };
+        const persZh = ['1s (ego)', '2s (tū)', '3s (is/ea/id)', '1p (nōs)', '2p (vōs)', '3p (eī)'];
+        const groups = [
+          ['indAct', conj.isDeponent ? '陈述异态' : '陈述主动'],
+          ['subjAct', conj.isDeponent ? '虚拟异态' : '虚拟主动'],
+          ...(conj.indPass ? [['indPass', conj.isImpersonalPassive ? '陈述无人称被动' : '陈述被动']] : [])
+        ];
+        const slots = [];
+        const irregSlots = [];
+        for (const [gk, gLabel] of groups) {
+          const grp = conj[gk];
+          if (!grp) continue;
+          for (const t of Object.keys(grp)) {
+            if (!Array.isArray(grp[t])) continue;
+            grp[t].forEach((val, pi) => {
+              if (!val || val === '—' || val.startsWith('(')) return;
+              if (gk === 'indAct' && t === 'pres' && pi === 0) return;
+              const item = { label: `${gLabel} · ${tenseZh[t]} · ${persZh[pi]}`, answer: val };
+              slots.push(item);
+              if (ir && ir.verbCells && ir.verbCells[gk] && ir.verbCells[gk][t] && ir.verbCells[gk][t][pi]) irregSlots.push(item);
+            });
+          }
+        }
+        if (conj.imp && conj.imp.sg && conj.imp.sg !== '—') {
+          const item = { label: '命令式单数 (2s)', answer: conj.imp.sg };
+          slots.push(item);
+          if (ir && ir.verbCells && ir.verbCells.imp) irregSlots.push(item);
+        }
+        if (conj.inf && conj.inf.presAct && conj.inf.presAct !== '—') {
+          const item = { label: '现在主动不定式', answer: conj.inf.presAct.split(' (')[0].trim() };
+          slots.push(item);
+          if (ir && ir.verbCells && ir.verbCells.infPresAct) irregSlots.push(item);
+        }
+        const chosen = (filter === 'irreg' && irregSlots.length) ? pickRandom(irregSlots) : pickRandom(slots);
+        if (chosen) return { entry, targetLabel: chosen.label, expected: chosen.answer };
+      }
+    }
+    return null;
+  }
+
+  function startNextDrill() {
+    state.drillCurrent = generateDrillQuestion(state.drillFilter);
+    state.drillAnswered = false;
+    state.drillHintShown = false;
+    renderQuizView();
+    setTimeout(() => {
+      const inp = $('#drillAnswerInput');
+      if (inp) inp.focus();
+    }, 30);
+  }
+
   function renderQuizView() {
+    $$('#quizModeTabs [data-quiz-mode]').forEach((b) => b.classList.toggle('active', b.dataset.quizMode === state.quizMode));
+
+    if (state.quizMode === 'drill') {
+      const drillFilters = [
+        { k: 'all', lbl: '全部词类混合' },
+        { k: 'irreg', lbl: `⚠ 专攻不规则/特殊词 (${irregMap.size})` },
+        { k: 'noun', lbl: '名词变格 (I–V)' },
+        { k: 'adj', lbl: '形容词与比较级' },
+        { k: 'verb', lbl: '动词变位' }
+      ];
+      $('#quizFilters').innerHTML = drillFilters.map((f) => `
+        <button class="filter-chip ${f.k === 'irreg' ? 'filter-chip-irreg' : ''} ${state.drillFilter === f.k ? 'active' : ''}" data-drill-filter="${f.k}">${escHtml(f.lbl)}</button>
+      `).join('');
+
+      if (!state.drillCurrent) state.drillCurrent = generateDrillQuestion(state.drillFilter);
+      const q = state.drillCurrent;
+      if (!q) return;
+
+      const stage = $('#quizStage');
+      const hintStr = state.drillHintShown
+        ? `提示：首字母 <strong>${escHtml(q.expected.slice(0, Math.min(3, q.expected.length)))}…</strong>（共 ${q.expected.split(' / ')[0].length} 字母）`
+        : '';
+
+      stage.innerHTML = `
+        <div class="drill-card">
+          <div class="drill-stats-row">
+            <span>已练习 <strong>${state.drillTotal}</strong> 题 · 正确率 <strong>${state.drillTotal ? Math.round((state.drillCorrect / state.drillTotal) * 100) : 0}%</strong></span>
+            <span class="drill-streak">🔥 当前连对：${state.drillStreak}</span>
+          </div>
+          <div class="drill-word-banner">
+            <div>
+              <span class="drill-lemma">${escHtml(q.entry.lemma)}</span>
+              ${renderIrregBadge(q.entry, false)}
+              <span class="pos-pill" style="margin-left:0.4rem;">${escHtml(q.entry.pos)}</span>
+            </div>
+            <div class="lat" style="color:var(--ink-secondary);margin-top:0.2rem;">${escHtml(q.entry.parts)}</div>
+            <div style="font-size:0.88rem;color:var(--ink-secondary);margin-top:0.2rem;">释义：${escHtml(q.entry.zh)}</div>
+            <div class="drill-target-pill">请写出：${escHtml(q.targetLabel)}</div>
+          </div>
+
+          <div class="drill-input-row">
+            <input type="text" id="drillAnswerInput" class="drill-input" placeholder="输入古典拉丁词形（可不标长元音，标对更有加成）…" autocomplete="off" ${state.drillAnswered ? 'disabled' : ''} />
+            <button class="btn btn-primary" id="drillSubmitBtn" ${state.drillAnswered ? 'disabled' : ''}>检查答案</button>
+            <button class="btn btn-outline btn-sm" id="drillHintBtn" ${state.drillAnswered ? 'disabled' : ''}>提示</button>
+            <button class="btn btn-ghost btn-sm" id="drillSkipBtn">换一题 ↻</button>
+          </div>
+          <div class="drill-macron-bar">
+            <span>长元音快捷输入：</span>
+            ${['ā', 'ē', 'ī', 'ō', 'ū', 'ȳ'].map((ch) => `<button type="button" class="macron-key" data-insert-macron="${ch}">${ch}</button>`).join('')}
+            ${hintStr ? `<span style="margin-left:0.6rem;color:var(--laurel);">${hintStr}</span>` : ''}
+          </div>
+          <div class="drill-feedback" id="drillFeedback" hidden></div>
+        </div>
+      `;
+      return;
+    }
+
     const categories = ['全部', ...Array.from(new Set(QUIZ_BANK.map((q) => q.category)))];
     $('#quizFilters').innerHTML = categories.map((cat) => `
       <button class="filter-chip ${state.quizCategory === cat ? 'active' : ''}" data-quiz-cat="${escHtml(cat)}">${escHtml(cat)}</button>
@@ -908,6 +1328,55 @@
         <div class="quiz-feedback" id="quizFeedback" hidden></div>
       </div>
     `;
+  }
+
+  function evaluateDrillAnswer() {
+    if (state.drillAnswered || !state.drillCurrent) return;
+    const inp = $('#drillAnswerInput');
+    const fb = $('#drillFeedback');
+    if (!inp || !fb) return;
+    const userRaw = inp.value.trim();
+    if (!userRaw) {
+      showToast('请先输入拉丁词形，或点击“换一题”跳过');
+      return;
+    }
+    const q = state.drillCurrent;
+    const accepted = q.expected.split(/\s*\/\s*/).map((s) => s.replace(/[()]/g, '').trim()).filter(Boolean);
+    const exactMatch = accepted.some((a) => a.toLowerCase() === userRaw.toLowerCase());
+    const normMatch = accepted.some((a) => Morph.normalizeQuery(a) === Morph.normalizeQuery(userRaw));
+
+    state.drillAnswered = true;
+    state.drillTotal++;
+    inp.disabled = true;
+    const submitBtn = $('#drillSubmitBtn');
+    if (submitBtn) submitBtn.disabled = true;
+
+    if (normMatch) {
+      state.drillCorrect++;
+      state.drillStreak++;
+    } else {
+      state.drillStreak = 0;
+    }
+
+    const ir = irregMap.get(q.entry.id);
+    fb.hidden = false;
+    fb.className = `drill-feedback ${normMatch ? 'is-ok' : 'is-wrong'}`;
+    fb.innerHTML = `
+      <div style="font-weight:700;margin-bottom:0.4rem;">
+        ${exactMatch
+          ? '✓ Optime! 词形与古典长元音完全准确！'
+          : (normMatch
+            ? `✓ 词形正确！标准古典长元音写作：<span class="lat" style="font-size:1.15rem;">${escHtml(q.expected)}</span>`
+            : `✕ 答案有误。标准古典形态应为：<span class="lat" style="font-size:1.2rem;">${escHtml(q.expected)}</span>`)}
+      </div>
+      ${ir ? `<div style="font-size:0.84rem;margin-bottom:0.55rem;"><strong>${irregIcon(ir.tier)} ${escHtml(ir.badge)}：</strong>${escHtml(ir.summary)}</div>` : ''}
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" id="drillNextBtn">下一题 (Enter) →</button>
+        <button class="btn btn-outline btn-sm" data-open-dict-entry="${escHtml(q.entry.id)}">查看完整范式表 →</button>
+      </div>
+    `;
+    const nextBtn = $('#drillNextBtn');
+    if (nextBtn) nextBtn.focus();
   }
 
   /* ========================================================================
@@ -983,26 +1452,29 @@
     const irregChip = $('#dictFilterIrreg');
     if (irregChip) irregChip.textContent = `⚠ 不规则/特殊词 (${irregMap.size})`;
 
-    // Classical Latin Alphabet Bar (visibly marking absence of J!)
-    const letters = ['全部', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'NO_J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'];
+    // Classical Latin Alphabet Bar (complete A–Z with visible absence of J!)
+    const letters = ['全部', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'NO_J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'X', 'Y', 'Z'];
     $('#dictAlphaBar').innerHTML = letters.map((lt) => {
       if (lt === 'NO_J') {
         return `<button class="alpha-btn alpha-noj" data-noj="1" title="古典拉丁语没有字母 J（辅音 /j/ 写作 I）"><s>J</s></button>`;
       }
       const val = lt === '全部' ? 'all' : lt;
-      return `<button class="alpha-btn ${state.dictLetter === val ? 'active' : ''}" data-letter="${val}">${lt}</button>`;
+      const tip = (lt === 'Y' || lt === 'Z') ? ' title="公元前1世纪引入，专用于希腊语借词"' : '';
+      return `<button class="alpha-btn ${state.dictLetter === val ? 'active' : ''}" data-letter="${val}"${tip}>${lt}</button>`;
     }).join('');
 
     const inp = $('#dictSearchInput');
     const clearBtn = $('#dictClearBtn');
     inp.addEventListener('input', () => {
       state.dictQuery = inp.value;
+      state.dictPageSize = 160;
       clearBtn.hidden = !inp.value;
       renderDictionaryView();
     });
     clearBtn.addEventListener('click', () => {
       inp.value = '';
       state.dictQuery = '';
+      state.dictPageSize = 160;
       clearBtn.hidden = true;
       renderDictionaryView();
     });
@@ -1010,18 +1482,21 @@
     $('#dictPosFilters').addEventListener('click', (e) => {
       if (e.target.closest('#dictFilterIrreg')) {
         state.dictFilterIrreg = !state.dictFilterIrreg;
+        state.dictPageSize = 160;
         $('#dictFilterIrreg').classList.toggle('active', state.dictFilterIrreg);
         renderDictionaryView();
         return;
       }
       if (e.target.closest('#dictFilterGreek')) {
         state.dictFilterGreek = !state.dictFilterGreek;
+        state.dictPageSize = 160;
         $('#dictFilterGreek').classList.toggle('active', state.dictFilterGreek);
         renderDictionaryView();
         return;
       }
       if (e.target.closest('#dictFilterDeriv')) {
         state.dictFilterDeriv = !state.dictFilterDeriv;
+        state.dictPageSize = 160;
         $('#dictFilterDeriv').classList.toggle('active', state.dictFilterDeriv);
         renderDictionaryView();
         return;
@@ -1029,6 +1504,7 @@
       const btn = e.target.closest('[data-pos]');
       if (!btn) return;
       state.dictPos = btn.dataset.pos;
+      state.dictPageSize = 160;
       $$('#dictPosFilters .filter-chip[data-pos]').forEach((b) => b.classList.toggle('active', b.dataset.pos === state.dictPos));
       renderDictionaryView();
     });
@@ -1042,12 +1518,13 @@
       const btn = e.target.closest('[data-letter]');
       if (!btn) return;
       state.dictLetter = btn.dataset.letter;
+      state.dictPageSize = 160;
       $$('#dictAlphaBar .alpha-btn').forEach((b) => b.classList.toggle('active', b.dataset.letter === state.dictLetter));
       renderDictionaryView();
     });
   }
 
-  function renderDictionaryView() {
+  function renderDictionaryView(opts) {
     const clearBtn = $('#dictClearBtn');
     if (clearBtn) clearBtn.hidden = !state.dictQuery;
 
@@ -1080,17 +1557,22 @@
       banner.hidden = true;
     }
 
-    // List column
+    // List column with incremental pagination (no silent truncation!)
     $('#dictResultCount').textContent = `找到 ${results.length} 个古典词条`;
     const listEl = $('#dictResultsList');
     if (results.length === 0) {
       listEl.innerHTML = `<div style="padding:2rem 1rem;text-align:center;color:#7c7062;">未找到匹配词条，请尝试清除词性/字母筛选或输入不同关键词。</div>`;
     } else {
-      if (!results.some((r) => r.id === state.dictActiveId)) {
+      let activeIdx = results.findIndex((r) => r.id === state.dictActiveId);
+      if (activeIdx === -1) {
         state.dictActiveId = results[0].id;
+        activeIdx = 0;
       }
-      // Render up to 160 rows cleanly for zero jank
-      const visible = results.slice(0, 160);
+      if (activeIdx >= state.dictPageSize) {
+        state.dictPageSize = Math.ceil((activeIdx + 1) / 160) * 160;
+      }
+      const visible = results.slice(0, state.dictPageSize);
+      const remaining = results.length - visible.length;
       listEl.innerHTML = visible.map((e) => {
         const ir = irregMap.get(e.id);
         return `
@@ -1109,7 +1591,19 @@
           <div class="dict-zh-brief">${escHtml(e.zh)}</div>
         </div>
       `;
-      }).join('') + (results.length > 160 ? `<div style="padding:0.75rem 1rem;font-size:0.8rem;color:#7c7062;text-align:center;">已显示前 160 条，请输入关键词或字母快速筛选全部 ${results.length} 条。</div>` : '');
+      }).join('') + (remaining > 0 ? `
+        <div class="dict-load-more-bar">
+          <button type="button" class="btn btn-outline btn-sm" id="dictLoadMoreBtn">显示更多 (+${Math.min(160, remaining)}，剩余 ${remaining} 条)</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="dictLoadAllBtn">展开全部 ${results.length} 条</button>
+        </div>
+      ` : '');
+
+      if (opts && opts.scrollToActive) {
+        requestAnimationFrame(() => {
+          const activeRow = $('.dict-row.active', listEl);
+          if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+        });
+      }
     }
 
     renderDictDetail(state.dictActiveId);
@@ -1142,9 +1636,9 @@
       if (conj) {
         const tabs = [
           { k: 'indAct', lbl: conj.isDeponent ? '陈述异态' : (conj.isSemiDeponent ? '陈述 (半异态)' : (conj.isImpersonal ? '陈述 (无人称)' : '陈述主动')) },
-          ...(conj.indPass ? [{ k: 'indPass', lbl: '陈述被动' }] : []),
+          ...(conj.indPass ? [{ k: 'indPass', lbl: conj.isImpersonalPassive ? '陈述被动 (无人称3s)' : '陈述被动' }] : []),
           { k: 'subjAct', lbl: conj.isDeponent ? '虚拟异态' : (conj.isSemiDeponent ? '虚拟 (半异态)' : (conj.isImpersonal ? '虚拟 (无人称)' : '虚拟主动')) },
-          ...(conj.subjPass ? [{ k: 'subjPass', lbl: '虚拟被动' }] : []),
+          ...(conj.subjPass ? [{ k: 'subjPass', lbl: conj.isImpersonalPassive ? '虚拟被动 (无人称3s)' : '虚拟被动' }] : []),
           { k: 'nonfinite', lbl: '命令/不定/分词' }
         ];
         if (!tabs.some((t) => t.k === state.dictVerbTab)) state.dictVerbTab = 'indAct';
@@ -1181,11 +1675,17 @@
           <div class="detail-parts">${escHtml(entry.parts)}</div>
           <div class="dual-ipa-grid">
             <div class="ipa-pill-card ipa-classical">
-              <span class="ipa-pill-label">古典复原读音 (Restitūta)</span>
+              <div class="ipa-card-head">
+                <span class="ipa-pill-label">古典复原读音 (Restitūta)</span>
+                ${renderSpeakBtn(entry.lemma, 'classical', '试听')}
+              </div>
               <span class="ipa-pill-val">${escHtml(ipa)}</span>
             </div>
             <div class="ipa-pill-card ipa-eccl">
-              <span class="ipa-pill-label">教会拉丁读音 (Ecclēsiastica)</span>
+              <div class="ipa-card-head">
+                <span class="ipa-pill-label">教会拉丁读音 (Ecclēsiastica)</span>
+                ${renderSpeakBtn(entry.lemma, 'eccl', '试听')}
+              </div>
               <span class="ipa-pill-val">${escHtml(ipaEccl)}</span>
             </div>
           </div>
@@ -1333,10 +1833,14 @@
 
     container.innerHTML = work.sentences.map((s) => {
       const isFocused = state.focusedSentenceNum === s.num;
+      const pronMode = work.defaultPron === 'ecclesiastical' ? 'eccl' : 'classical';
       return `
         <article class="sentence-pair ${layoutClass} ${isFocused ? 'focused' : ''}" data-num="${escHtml(s.num)}">
           <div class="pair-columns">
-            <span class="pair-num" title="句段编号">${escHtml(s.num)}</span>
+            <div class="pair-tools">
+              <span class="pair-num" title="句段编号">${escHtml(s.num)}</span>
+              ${renderSpeakBtn(s.latin.replace(/\n/g, ' '), pronMode, '')}
+            </div>
             <div>
               <div class="pair-lat">${tokenizeLatinHtml(s.latin, showMacronsNow)}</div>
               ${(work.isPoetry && state.readerScansion && s.scansion) ? `<div class="pair-scansion">${escHtml(s.scansion).replace(/\n/g, '<br/>')}</div>` : ''}
@@ -1593,6 +2097,32 @@
       html = `<div style="padding:1.2rem;text-align:center;color:#7c7062;font-size:0.88rem;">未找到与“${escHtml(trimmed)}”直接匹配的内容。</div>`;
     }
     box.innerHTML = html;
+    state.modalActiveIdx = 0;
+    updateModalActiveItem();
+  }
+
+  function updateModalActiveItem() {
+    const items = $$('#modalSearchResults .modal-item');
+    if (!items.length) return;
+    if (state.modalActiveIdx < 0) state.modalActiveIdx = items.length - 1;
+    if (state.modalActiveIdx >= items.length) state.modalActiveIdx = 0;
+    items.forEach((it, idx) => {
+      const isAct = idx === state.modalActiveIdx;
+      it.classList.toggle('kbd-active', isAct);
+      if (isAct) it.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function downloadTextFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   /* ========================================================================
@@ -1646,6 +2176,14 @@
         navigateTo('grammar', { lessonId: gJump.dataset.jumpGrammar });
         return;
       }
+
+      // Pronunciation audio playback anywhere
+      const speakBtn = e.target.closest('[data-speak-text]');
+      if (speakBtn) {
+        e.stopPropagation();
+        speakLatin(speakBtn.dataset.speakText, speakBtn.dataset.speakMode || 'classical', speakBtn);
+        return;
+      }
     });
 
     // Mobile menu
@@ -1658,6 +2196,7 @@
       btn.addEventListener('click', () => {
         state.grammarTab = btn.dataset.grammarTab;
         renderGrammarView();
+        syncUrlHash(false);
       });
     });
 
@@ -1667,6 +2206,7 @@
       state.grammarTab = 'lessons';
       state.activeLessonId = btn.dataset.lessonId;
       renderGrammarView();
+      syncUrlHash(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
@@ -1675,12 +2215,14 @@
       if (jump) {
         state.activeLessonId = jump.dataset.lessonJump;
         renderGrammarView();
+        syncUrlHash(false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (e.target.closest('[data-goto-quiz]')) {
         state.grammarTab = 'quiz';
         renderGrammarView();
+        syncUrlHash(false);
       }
     });
 
@@ -1710,17 +2252,66 @@
       btn.addEventListener('click', () => {
         state.labKind = btn.dataset.labKind;
         renderInflectionLab();
+        syncUrlHash(true);
       });
     });
 
-    // Quiz events
+    // Quiz & Dynamic Drill events
+    const modeTabs = $('#quizModeTabs');
+    if (modeTabs) {
+      modeTabs.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-quiz-mode]');
+        if (!b) return;
+        state.quizMode = b.dataset.quizMode;
+        if (state.quizMode === 'drill' && !state.drillCurrent) {
+          state.drillCurrent = generateDrillQuestion(state.drillFilter);
+        }
+        renderQuizView();
+        syncUrlHash(true);
+      });
+    }
+
     $('#quizFilters').addEventListener('click', (e) => {
+      const db = e.target.closest('[data-drill-filter]');
+      if (db) {
+        state.drillFilter = db.dataset.drillFilter;
+        startNextDrill();
+        return;
+      }
       const b = e.target.closest('[data-quiz-cat]');
       if (!b) return;
       startQuiz(b.dataset.quizCat);
     });
 
     $('#quizStage').addEventListener('click', (e) => {
+      const macKey = e.target.closest('[data-insert-macron]');
+      if (macKey) {
+        const inp = $('#drillAnswerInput');
+        if (inp && !inp.disabled) {
+          const pos = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
+          const end = inp.selectionEnd != null ? inp.selectionEnd : pos;
+          const ch = macKey.dataset.insertMacron;
+          inp.value = inp.value.slice(0, pos) + ch + inp.value.slice(end);
+          inp.focus();
+          inp.setSelectionRange(pos + ch.length, pos + ch.length);
+        }
+        return;
+      }
+      if (e.target.closest('#drillSubmitBtn')) {
+        evaluateDrillAnswer();
+        return;
+      }
+      if (e.target.closest('#drillHintBtn')) {
+        state.drillHintShown = true;
+        renderQuizView();
+        const inp = $('#drillAnswerInput');
+        if (inp) inp.focus();
+        return;
+      }
+      if (e.target.closest('#drillSkipBtn') || e.target.closest('#drillNextBtn')) {
+        startNextDrill();
+        return;
+      }
       const optBtn = e.target.closest('[data-opt-idx]');
       if (optBtn && !state.quizAnswered) {
         state.quizAnswered = true;
@@ -1752,22 +2343,43 @@
       }
     });
 
-    // Dictionary list & morph chip & verb tab clicks
+    $('#quizStage').addEventListener('keydown', (e) => {
+      if (e.target && e.target.id === 'drillAnswerInput' && e.key === 'Enter') {
+        e.preventDefault();
+        if (!state.drillAnswered) evaluateDrillAnswer();
+        else startNextDrill();
+      }
+    });
+
+    // Dictionary list & pagination & morph chip & verb tab clicks
     $('#dictResultsList').addEventListener('click', (e) => {
+      if (e.target.closest('#dictLoadMoreBtn')) {
+        state.dictPageSize += 160;
+        renderDictionaryView();
+        return;
+      }
+      if (e.target.closest('#dictLoadAllBtn')) {
+        state.dictPageSize = DICT.length;
+        renderDictionaryView();
+        return;
+      }
       const row = e.target.closest('[data-select-entry]');
       if (!row) return;
       state.dictActiveId = row.dataset.selectEntry;
       state.dictVerbTab = 'indAct';
       $$('.dict-row').forEach((r) => r.classList.toggle('active', r.dataset.selectEntry === state.dictActiveId));
       renderDictDetail(state.dictActiveId);
+      syncUrlHash(true);
     });
 
     $('#dictMorphBanner').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-select-entry]');
       if (!chip) return;
+      ensureEntryVisibleInDictFilters(chip.dataset.selectEntry);
       state.dictActiveId = chip.dataset.selectEntry;
       state.dictVerbTab = 'indAct';
-      renderDictionaryView();
+      renderDictionaryView({ scrollToActive: true });
+      syncUrlHash(true);
     });
 
     $('#dictDetailPanel').addEventListener('click', (e) => {
@@ -1784,6 +2396,7 @@
       state.activeEra = tab.dataset.era;
       state.focusedSentenceNum = null;
       renderClassicsView();
+      syncUrlHash(true);
     });
 
     $('#worksShelf').addEventListener('click', (e) => {
@@ -1792,6 +2405,7 @@
       state.activeWorkId = card.dataset.workId;
       state.focusedSentenceNum = null;
       renderClassicsView();
+      syncUrlHash(false);
     });
 
     $('#layoutParallelBtn').addEventListener('click', () => {
@@ -1855,10 +2469,11 @@
       $('#wordInspector').classList.remove('mobile-open');
     });
 
-    // Notebook & Flashcards events
+    // Notebook, Backup & Flashcards events
     $('#seedStarterVocabBtn').addEventListener('click', seedStarterVocab);
     $('#clearVocabBtn').addEventListener('click', () => {
       if (state.vocab.size === 0) return;
+      if (!window.confirm(`确定清空生词本中的全部 ${state.vocab.size} 个拉丁词吗？\n建议清空前先点击“备份 (.json)”保存。`)) return;
       state.vocab.clear();
       saveSet(LS_VOCAB, state.vocab);
       updateVocabBadge();
@@ -1866,6 +2481,81 @@
       renderNotebookView();
       showToast('已清空生词本');
     });
+    const exportAnkiBtn = $('#exportAnkiBtn');
+    if (exportAnkiBtn) {
+      exportAnkiBtn.addEventListener('click', () => {
+        const entries = Array.from(state.vocab).map((id) => dictMap.get(id)).filter(Boolean);
+        if (!entries.length) {
+          showToast('生词本为空，请先收藏词汇再导出！');
+          return;
+        }
+        const escTsv = (s) => String(s || '').replace(/[\t\r\n]+/g, ' ');
+        const lines = entries.map((e) => {
+          const front = escTsv(e.lemma);
+          const back = escTsv(`${e.parts} [${e.pos}] · 古典 ${Morph.wordToClassicalIPA(e.lemma)} / 教会 ${Morph.wordToEcclesiasticalIPA(e.lemma)} — ${e.zh}${e.note ? '（' + e.note + '）' : ''}`);
+          const tags = escTsv(['latina-classica', irregMap.has(e.id) ? 'irregular' : ''].filter(Boolean).join(' '));
+          return `${front}\t${back}\t${tags}`;
+        });
+        downloadTextFile('latina-classica-anki.tsv', '\uFEFF' + lines.join('\n'), 'text/tab-separated-values;charset=utf-8');
+        showToast(`已导出 ${entries.length} 张 Anki 闪卡 (.tsv)！`);
+      });
+    }
+    const exportJsonBtn = $('#exportJsonBtn');
+    if (exportJsonBtn) {
+      exportJsonBtn.addEventListener('click', () => {
+        const payload = {
+          app: 'LATINA_CLASSICA',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          vocab: Array.from(state.vocab),
+          doneLessons: Array.from(state.doneLessons)
+        };
+        downloadTextFile('latina-classica-backup.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+        showToast(`已备份 ${state.vocab.size} 个生词与 ${state.doneLessons.size} 节学习进度！`);
+      });
+    }
+    const importJsonBtn = $('#importJsonBtn');
+    const importJsonInput = $('#importJsonInput');
+    if (importJsonBtn && importJsonInput) {
+      importJsonBtn.addEventListener('click', () => importJsonInput.click());
+      importJsonInput.addEventListener('change', () => {
+        const file = importJsonInput.files && importJsonInput.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '{}'));
+            let addedV = 0;
+            let addedL = 0;
+            if (Array.isArray(parsed.vocab)) {
+              parsed.vocab.forEach((id) => {
+                if (dictMap.has(id) && !state.vocab.has(id)) {
+                  state.vocab.add(id);
+                  addedV++;
+                }
+              });
+            }
+            if (Array.isArray(parsed.doneLessons)) {
+              parsed.doneLessons.forEach((id) => {
+                if (lessonMap.has(id) && !state.doneLessons.has(id)) {
+                  state.doneLessons.add(id);
+                  addedL++;
+                }
+              });
+            }
+            saveSet(LS_VOCAB, state.vocab);
+            saveSet(LS_DONE_LESSONS, state.doneLessons);
+            updateVocabBadge();
+            renderNotebookView();
+            showToast(`导入成功：新增 ${addedV} 个生词、${addedL} 节学习进度！`);
+          } catch (_) {
+            showToast('备份文件格式无法识别，请选择本站导出的 .json 文件。');
+          }
+          importJsonInput.value = '';
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+    }
     $('#startFlashcardsBtn').addEventListener('click', () => {
       const list = Array.from(state.vocab).map((id) => dictMap.get(id)).filter(Boolean);
       if (list.length === 0) {
@@ -1910,12 +2600,29 @@
       }
     });
 
-    // Quick Search Modal
+    // Quick Search Modal (+ Keyboard ↑/↓/Enter navigation)
     $('#openQuickSearch').addEventListener('click', openQuickModal);
     $('#quickSearchModal').addEventListener('click', (e) => {
       if (e.target.id === 'quickSearchModal') closeQuickModal();
     });
     $('#modalSearchInput').addEventListener('input', (e) => renderModalResults(e.target.value));
+    $('#modalSearchInput').addEventListener('keydown', (e) => {
+      const items = $$('#modalSearchResults .modal-item');
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.modalActiveIdx++;
+        updateModalActiveItem();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.modalActiveIdx--;
+        updateModalActiveItem();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const active = items[state.modalActiveIdx] || items[0];
+        if (active) active.click();
+      }
+    });
     $('#modalSearchResults').addEventListener('click', (e) => {
       const d = e.target.closest('[data-modal-dict]');
       if (d) {
@@ -1929,6 +2636,8 @@
         navigateTo('grammar', { lessonId: l.dataset.modalLesson });
       }
     });
+
+    window.addEventListener('hashchange', applyHashRoute);
 
     document.addEventListener('keydown', (e) => {
       const modalOpen = !$('#quickSearchModal').hidden;
@@ -1959,11 +2668,15 @@
      BOOTSTRAP
      ======================================================================== */
   function init() {
+    initTheme();
     initHome();
     initDictionaryControls();
     bindEvents();
     updateVocabBadge();
     startQuiz('全部');
+    if (window.location.hash) {
+      applyHashRoute();
+    }
   }
 
   if (document.readyState === 'loading') {

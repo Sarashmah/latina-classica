@@ -230,7 +230,7 @@
     N('dominus', 'dominus, dominī (m.)', '2', 'domin', '主人、领主、统治者', '第二变格典范'),
     N('domus', 'domus, domūs (f.)', '4', 'dom', '家、住宅、家族、祖国；方位格 domī 在家/和平时期', '第二/四变格混合不规则名词'),
     V('dōnō', 'dōnō, dōnāre, dōnāvī, dōnātum', '1', 'dōn', 'dōnāv', 'dōnāt', '赠送、奉献、赐予', '可接「人(宾)+物(夺)」或「物(宾)+人(与)」'),
-    V('dormiō', 'dormiō, dormīre, dormīvī, dormītum', '4', 'dorm', 'dormīv', 'dormīt', '睡眠、沉睡', '第四变位；卡图卢斯 nox dormienda'),
+    V('dormiō', 'dormiō, dormīre, dormīvī, dormītum', '4', 'dorm', 'dormīv', 'dormīt', '睡眠、沉睡', '第四变位不及物（被动仅作无人称 dormītur）；卡图卢斯 nox dormienda', { intrans: true, impPass: true }),
     V('dūcō', 'dūcō, dūcere, dūxī, ductum', '3', 'dūc', 'dūx', 'duct', '引导、率领、押送、衍生、认为', '命令式单数不规则脱落 -e 作 dūc'),
     O('dum', 'dum', 'conj.', '正当……之时（+ 现在陈述）；只要（+ 虚拟）；直到（表目的用虚拟）', '极高频时间连词'),
     A('dūrus', 'dūrus, -a, -um', '12', 'dūr', '坚硬的、严酷的、艰难的、冷酷的', '第一/二类形容词'),
@@ -406,7 +406,7 @@
     V('interrogō', 'interrogō, interrogāre, interrogāvī, interrogātum', '1', 'interrog', 'interrogāv', 'interrogāt', '询问、质问、反问', 'inter + rogō'),
     V('intueor', 'intueor, intuērī, intuitus sum', '2d', 'intu', null, 'intuit', '凝视、审视、仔细端详', 'in + tueor 异态动词'),
     A('invidus', 'invidus, -a, -um', '12', 'invid', '嫉妒的、善妒的、心怀妒忌的', '由 invideō 派生'),
-    V('invideō', 'invideō, invidēre, invīdī, invīsum', '2', 'invid', 'invīd', 'invīs', '嫉妒、忌恨、投以恶眼（+ 与格）；完成分词 invīsus 可憎的', 'in + videō'),
+    V('invideō', 'invideō, invidēre, invīdī, invīsum', '2', 'invid', 'invīd', 'invīs', '嫉妒、忌恨、投以恶眼（+ 与格）；完成分词 invīsus 可憎的', 'in + videō，支配与格（被动仅作无人称 mihi invidētur）', { intrans: true, impPass: true }),
     O('ipse', 'ipse, ipsa, ipsum', 'pron.', '亲自、本人、本身、恰恰（强调代词）', '注意中性作 ipsum（非 ipsud）；属格 ipsīus，与格 ipsī', {
       'ipse': '阳单主格', 'ipsa': '阴单主/中复主宾', 'ipsum': '阳单宾 / 中单主宾',
       'ipsīus': '单属格', 'ipsī': '单与格 / 阳复主格', 'ipsam': '阴单宾格',
@@ -626,7 +626,7 @@
     A('perfacilis', 'perfacilis, perfacilis, perfacile', '3-2', 'perfacil', '极其容易的、轻而易举的', 'per-（极其）+ facilis'),
     A('perpetuus', 'perpetuus, -a, -um', '12', 'perpetu', '永恒的、绵延不绝的；in perpetuum 直到永恒', '第一/二类形容词'),
     V('perscrībō', 'perscrībō, perscrībere, perscrīpsī, perscrīptum', '3', 'perscrīb', 'perscrīps', 'perscrīpt', '详尽记述、完整写下', 'per + scrībō'),
-    V('persuādeō', 'persuādeō, persuādēre, persuāsī, persuāsum', '2', 'persuād', 'persuās', 'persuās', '劝说、说服（+ 与格；接 ut 虚拟表劝行，接 AcI 表使信）', '核心与格动词'),
+    V('persuādeō', 'persuādeō, persuādēre, persuāsī, persuāsum', '2', 'persuād', 'persuās', 'persuās', '劝说、说服（+ 与格；接 ut 虚拟表劝行，接 AcI 表使信）', '核心与格动词（被动仅作无人称 mihi persuādētur / persuāsum est）', { intrans: true, impPass: true }),
     V('pertineō', 'pertineō, pertinēre, pertinuī, —', '2', 'pertin', 'pertinu', null, '延伸至、涉及、有助于（+ ad + 宾格）', 'per + teneō', { intrans: true }),
     N('pestis', 'pestis, pestis (f.)', '3i', 'pest', '瘟疫、灾祸、毁灭、祸害', '第三变格等音节 i-干'),
     V('petō', 'petō, petere, petīvī (petiī), petītum', '3', 'pet', 'petīv', 'petīt', '寻求、乞求、前往、攻击、竞选', '第三变位核心动词'),
@@ -672,7 +672,7 @@
     A('pūblicus', 'pūblicus, -a, -um', '12', 'pūblic', '公共的、国家的、公有的；rēs pūblica 共和国', '长 ū'),
     N('puella', 'puella, puellae (f.)', '1', 'puell', '少女、女孩', '第一变格典范'),
     N('puer', 'puer, puerī (m.)', '2', 'puer', '男孩、少年、仆童', '第二变格保留 e 典范'),
-    V('pugnō', 'pugnō, pugnāre, pugnāvī, pugnātum', '1', 'pugn', 'pugnāv', 'pugnāt', '战斗、交战、搏斗（诗歌可接与格表对手）', '第一变位'),
+    V('pugnō', 'pugnō, pugnāre, pugnāvī, pugnātum', '1', 'pugn', 'pugnāv', 'pugnāt', '战斗、交战、搏斗（诗歌可接与格表对手）', '第一变位不及物（古典散文常用无人称被动 pugnātur / pugnātum est）', { intrans: true, impPass: true }),
     A('pulcher', 'pulcher, pulchra, pulchrum', '12er', 'pulchr', '美丽的、崇高的、光荣的', '脱落 e 型；最高级 pulcherrimus'),
     N('pūmex', 'pūmex, pūmicis (m.)', '3', 'pūmic', '浮石、多孔海礁岩', '见于贺拉斯 1.11'),
     V('putō', 'putō, putāre, putāvī, putātum', '1', 'put', 'putāv', 'putāt', '修剪、核算、认为、以为（常接 AcI）', '第一变位核心动词'),
@@ -681,10 +681,7 @@
     // ================================ Q ================================
     O('quam', 'quam', 'adv.', '多么、何等；（比较）比……；（+ 最高级）尽可能最……', '如 quam diū 多久，quam minimum 尽可能最少'),
     O('quandōquidem', 'quandōquidem', 'conj.', '既然、因为确实', '原因连词'),
-    O('quantuluscumque', 'quantuluscumque, -acumque, -umcumque', 'adj.', '无论多么微小、哪怕微乎其微', '复合不定形容词（仅前部变格，后缀 -cumque 不变）', {
-      'quantuluscumque': '阳单主格', 'quantulacumque': '阴单主/中复主宾', 'quantulumcumque': '中单主宾/阳单宾格',
-      'quantulīcumque': '阳/中单属格', 'quantulōcumque': '阳/中单与/夺格'
-    }),
+    A('quantuluscumque', 'quantuluscumque, -acumque, -umcumque', '12', 'quantul', '无论多么微小、哪怕微乎其微', '复合不定形容词（仅前部按第一/二类变格，后缀 -cumque 不变）', { suffix: 'cumque', noComp: true }),
     O('quārē', 'quārē', 'adv.', '为何、为什么；因此', 'quā + rē'),
     O('quemadmodum', 'quemadmodum', 'adv.', '怎样、如何、正如', 'quem + ad + modum'),
     O('quī', 'quī, quae, quod', 'pron.', '（关系代词）那个……的、其；（形容词疑问）哪一个；（不定，sī/nē 后）任何', '属格 cuius 无 j！与 cum 合写为 quōcum, quibuscum', {
@@ -835,7 +832,7 @@
     A('tōtus', 'tōtus, -a, -um', '12pronom', 'tōt', '整个的、全部的、完全的', 'ŪNUS NAUTA 九词之一（属 tōtīus，与 tōtī）'),
     V('trādō', 'trādō, trādere, trādidī, trāditum', '3', 'trād', 'trādid', 'trādit', '移交、传授、流传下来、出卖', 'trāns + dō'),
     O('trāns', 'trāns (+ 宾格)', 'prep.', '跨越、在……对岸、越过', 'ns 前读自然长 ā'),
-    V('trānscurrō', 'trānscurrō, trānscurrere, trānscurrī, trānscursum', '3', 'trānscurr', 'trānscurr', 'trānscurs', '奔越、飞驰而过、转瞬即逝', 'trāns + currō'),
+    V('trānscurrō', 'trānscurrō, trānscurrere, trānscurrī, trānscursum', '3', 'trānscurr', 'trānscurr', 'trānscurs', '奔越、飞驰而过、转瞬即逝', 'trāns + currō', { intrans: true }),
     O('trēs', 'trēs, trēs, tria', 'num.', '三（III）', '第三变格复数 i-干变格', {
       'trēs': '阳/阴复主宾', 'tria': '中复主宾', 'trium': '复属格', 'tribus': '复与/夺格'
     }),
@@ -867,7 +864,7 @@
     V('ūtor', 'ūtor, ūtī, ūsus sum', '3d', 'ūt', null, 'ūs', '使用、利用、享有（+ 夺格）', 'PUFF-V 异态动词典范'),
     V('valeō', 'valeō, valēre, valuī, valitūrus', '2', 'val', 'valu', null, '健康、强壮、有力量、有效；命令式 Valē! 珍重、再见、永别！', '第二变位', { intrans: true }),
     V('vehō', 'vehō, vehere, vēxī, vectum', '3', 'veh', 'vēx', 'vect', '运载、承载；被动 vehor 乘船/乘车前行', '卡图卢斯 101 首行 vectus'),
-    V('veniō', 'veniō, venīre, vēnī, ventum', '4', 'ven', 'vēn', 'vent', '来、来到、降临', '注意现在短 e (venit) vs. 完成长 ē (vēnit)！', { intrans: true }),
+    V('veniō', 'veniō, venīre, vēnī, ventum', '4', 'ven', 'vēn', 'vent', '来、来到、降临', '注意现在短 e (venit) vs. 完成长 ē (vēnit)！被动仅用无人称 ventum est', { intrans: true, impPass: true }),
     N('verbum', 'verbum, verbī (n.)', '2n', 'verb', '词语、话语、动词', '第二变格中性'),
     N('Vergilius', 'Vergilius, Vergiliī (m.)', '2', 'Vergili', '维吉尔（Pūblius Vergilius Marō，《埃涅阿斯纪》作者）', '古典标准拼写 Vergilius（非中世纪 Virgilius）', { sgOnly: true }),
     V('vergō', 'vergō, vergere, —, —', '3', 'verg', null, null, '倾斜、朝向、面向（方位）', '第三变位', { intrans: true }),
@@ -887,7 +884,7 @@
     N('vīs', 'vīs, (vīs) (f.)；复数 vīrēs, vīrium', '3', 'vīr', '力量、暴力、威力；复数 体力、军力', '著名不规则名词（单宾 vim，单夺 vī）'),
     N('vīta', 'vīta, vītae (f.)', '1', 'vīt', '生命、生活、人生、生平传记', '第一变格'),
     V('vītō', 'vītō, vītāre, vītāvī, vītātum', '1', 'vīt', 'vītāv', 'vītāt', '躲避、回避、避戒', '第一变位'),
-    V('vīvō', 'vīvō, vīvere, vīxī, vīctum', '3', 'vīv', 'vīx', 'vīct', '活着、生活、度日', '卡图卢斯 Vīvāmus!'),
+    V('vīvō', 'vīvō, vīvere, vīxī, vīctum', '3', 'vīv', 'vīx', 'vīct', '活着、生活、度日', '卡图卢斯 Vīvāmus!（不及物，被动仅作无人称 vīvitur）', { intrans: true, impPass: true }),
     V('volō', 'volō, velle, voluī, —', null, null, null, null, '愿意、想要、希望（反义词 nōlō）', '核心不规则动词', {
       forms: { 'volēns': '现在主动分词 单主格', 'volentis': '现在主动分词 单属格', 'volentem': '现在主动分词 单宾格' }
     }),
@@ -913,8 +910,8 @@
     V('dēfendō', 'dēfendō, dēfendere, dēfendī, dēfēnsum', '3', 'dēfend', 'dēfend', 'dēfēns', '防御、保卫、辩护、抵御', 'ns 前读自然长 ē'),
     V('cōnstituō', 'cōnstituō, cōnstituere, cōnstituī, cōnstitūtum', '3', 'cōnstitu', 'cōnstitu', 'cōnstitūt', '建立、决定、确立、布置', 'ns 前读自然长 ō'),
     V('cōnspiciō', 'cōnspiciō, cōnspicere, cōnspexī, cōnspectum', '3io', 'cōnspic', 'cōnspex', 'cōnspect', '看见、一眼瞥见、注视', 'ns 前读自然长 ō'),
-    V('pāreō', 'pāreō, pārēre, pāruī, —', '2', 'pār', 'pāru', null, '服从、顺从、显现（+ 与格）', '核心接与格动词', { intrans: true }),
-    V('noceō', 'noceō, nocēre, nocuī, nocitum', '2', 'noc', 'nocu', 'nocit', '伤害、妨害（+ 与格）', '核心接与格动词', { intrans: true }),
+    V('pāreō', 'pāreō, pārēre, pāruī, —', '2', 'pār', 'pāru', null, '服从、顺从、显现（+ 与格）', '核心接与格动词（被动仅用无人称 mihi pārētur）', { intrans: true, impPass: true }),
+    V('noceō', 'noceō, nocēre, nocuī, nocitum', '2', 'noc', 'nocu', 'nocit', '伤害、妨害（+ 与格）', '核心接与格动词（被动仅用无人称 nocētur）', { intrans: true, impPass: true }),
     V('studeō', 'studeō, studēre, studuī, —', '2', 'stud', 'studu', null, '热衷于、致力于、研习（+ 与格）', '核心接与格动词', { intrans: true }),
     V('fruor', 'fruor, fruī, frūctus sum', '3d', 'fru', null, 'frūct', '享受、享用（+ 夺格）', 'PUFF-V 异态动词'),
     V('fungor', 'fungor, fungī, fūnctus sum', '3d', 'fung', null, 'fūnct', '履行、担任（职务）（+ 夺格）', 'PUFF-V 异态动词'),
@@ -1057,7 +1054,7 @@
     V('obumbrō', 'obumbrō, obumbrāre, obumbrāvī, obumbrātum', '1', 'obumbr', 'obumbrāv', 'obumbrāt', '遮蔽、笼罩阴影、庇荫', 'ob + umbra'),
     N('odium', 'odium, odiī (n.)', '2n', 'odi', '憎恨、仇恨、厌恶', '与 ōdī 同源'),
     N('Paraclītus', 'Paraclītus, Paraclītī (m.)', '2', 'Paraclīt', '护慰者、施慰者、辩护者（圣神尊称）', '借自古希腊语 Παράκλητος', { era: '晚期/教会' }),
-    V('parcō', 'parcō, parcere, pepercī, parsūrus', '3', 'parc', 'peperc', null, '节俭、爱惜、宽恕、饶恕（+ 与格）', '核心接与格动词；无人称被动 nēminī parcētur', { intrans: true, forms: { 'parcētur': '将来被动 3s (无人称)' } }),
+    V('parcō', 'parcō, parcere, pepercī, parsūrus', '3', 'parc', 'peperc', null, '节俭、爱惜、宽恕、饶恕（+ 与格）', '核心接与格动词；无人称被动 nēminī parcētur', { intrans: true, impPass: true, forms: { 'parcētur': '将来被动 3s (无人称)' } }),
     N('pāscua', 'pāscua, pāscuae (f.) / pāscuum (n.)', '1', 'pāscu', '牧场、草场', '由 pāscō（放牧）派生'),
     N('pectus', 'pectus, pectoris (n.)', '3n', 'pector', '胸膛、胸怀、心灵', '第三变格中性'),
     V('permaneō', 'permaneō, permanēre, permānsī, permānsum', '2', 'perman', 'permāns', 'permāns', '长久停留、坚持、存留不变', 'per + maneō', { intrans: true }),

@@ -994,7 +994,20 @@
     suspiro: { derivatives: { en: ['suspire', 'sigh'], romance: '法 soupirer / 意 sospirare / 西 suspirar', latin: 'spīritus' } },
     valles: { derivatives: { en: ['valley', 'vale', 'avalanche'], romance: '法 vallée / 意/西 valle' } },
     venter: { derivatives: { en: ['ventral', 'ventricle（心室/脑室！）', 'ventriloquist（腹语者！）'], romance: '法 ventre / 意 ventre / 西 vientre' } },
-    visibilis: { derivatives: { en: ['visible', 'visibility', 'television'], latin: 'invīsibilis, videō' } }
+    visibilis: { derivatives: { en: ['visible', 'visibility', 'television'], latin: 'invīsibilis, videō' } },
+    agricola: { derivatives: { en: ['agriculture', 'agricultural', 'agrarian'], latin: 'ager, colō' } },
+    pirata: { greek: { form: 'πειρατής', roman: 'peirātḗs', gloss: '冒险者、袭击者、海盗（源于 πεῖρα 尝试/袭击）', type: '直接借词' }, derivatives: { en: ['pirate', 'piracy'], romance: '法 pirate / 意/西 pirata' } },
+    genius: { greek: { form: 'γένος', roman: 'génos', gloss: '血统、诞生（PIE *ǵenh₁-）', type: '印欧同源' }, derivatives: { en: ['genius', 'genial', 'congenial', 'ingenious'], latin: 'gignō, genus' } },
+    bos: { greek: { form: 'βοῦς', roman: 'boûs', gloss: '牛（PIE *gʷṓws）', type: '印欧同源' }, derivatives: { en: ['bovine', 'beef（经古法语 boef！）', 'bugle（原指牛角号）', 'bucolic（希腊同源牧歌）'], romance: '法 bœuf / 意 bue / 西 buey' } },
+    os_bone: { greek: { form: 'ὀστέον', roman: 'ostéon', gloss: '骨骼（PIE *h₃ésth₁）', type: '印欧同源' }, derivatives: { en: ['ossify', 'osseous', 'ossuary', 'osteopathy（希腊同源）'], romance: '法 os / 意 osso / 西 hueso' } },
+    genu: { greek: { form: 'γόνυ', roman: 'góny', gloss: '膝盖（PIE *ǵónu）', type: '印欧同源' }, derivatives: { en: ['genuflect（屈膝）', 'knee（日耳曼同源）', 'polygon（希腊同源“多角”）'], romance: '法 genou / 意 ginocchio' } },
+    lacus: { greek: { form: 'λάκκος', roman: 'lákkos', gloss: '水池、蓄水坑', type: '印欧同源' }, derivatives: { en: ['lake', 'lacuna（文本缺漏/空隙）', 'lagoon'], romance: '法 lac / 意/西 lago' } },
+    arcus: { derivatives: { en: ['arc', 'arch', 'archer', 'arcade', 'archery'], romance: '法 arc / 意/西 arco' } },
+    gracilis: { derivatives: { en: ['gracile'], romance: '法 grêle' } },
+    celer: { greek: { form: 'κέλης', roman: 'kélēs', gloss: '快马、快艇', type: '印欧同源' }, derivatives: { en: ['celerity', 'accelerate', 'decelerate'] } },
+    edo: { greek: { form: 'ἔδω', roman: 'édō', gloss: '吃、吞噬（PIE *h₁édti）', type: '印欧同源' }, derivatives: { en: ['edible', 'obese（ob + edō 吃胖！）', 'esculent', 'eat（日耳曼同源）'], latin: 'comedō' } },
+    fido: { greek: { form: 'πείθω', roman: 'peíthō', gloss: '说服、信赖（PIE *bʰeydʰ-）', type: '印欧同源' }, derivatives: { en: ['confide', 'confident', 'diffident', 'fidelity', 'infidel', 'perfidy'], latin: 'fidēs, fīdus, cōnfīdō' } },
+    memini: { greek: { form: 'μέμονα', roman: 'mémona', gloss: '切望、铭记（PIE *men-）', type: '印欧同源' }, derivatives: { en: ['memento（纪念品，原为拉丁将来命令式“记住！”）', 'comment', 'reminisce'], latin: 'mēns, memoria, moneō' } }
   };
 
   // Merge etymology & derivatives onto window.LATIN_DICTIONARY entries

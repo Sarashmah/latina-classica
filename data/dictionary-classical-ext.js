@@ -431,7 +431,25 @@
     N('vōtum', 'vōtum, vōtī (n.)', '2n', 'vōt', '誓愿、祈愿、心愿', 'voveō 之分词名词化'),
     N('vulgus', 'vulgus, vulgī (n.，偶作 m.)', '2n', 'vulg', '民众、平民大众、暴民（罕见 -us 中性第二变格！）', '与 pelagus 同为罕见 -us 中性词', { sgOnly: true, forms: { 'vulgus': '单主/宾格' } }),
     N('vulnus', 'vulnus, vulneris (n.)', '3n', 'vulner', '伤口、创伤、旧创', '第三变格中性'),
-    N('Zephyrus', 'Zephyrus, Zephyrī (m.)', '2', 'Zephyr', '西风、和煦西风之神', '借自古希腊语 Ζέφυρος', { sgOnly: true })
+    N('Zephyrus', 'Zephyrus, Zephyrī (m.)', '2', 'Zephyr', '西风、和煦西风之神', '借自古希腊语 Ζέφυρος', { sgOnly: true }),
+
+    // ================= 语法核心典范与经典不规则词补充 =================
+    N('agricola', 'agricola, agricolae (m.)', '1', 'agricol', '农夫、耕作者', '第一变格著名阳性名词（PAIN 助记首词，修饰以阳性形容词 agricola bonus）'),
+    N('incola', 'incola, incolae (m./f.)', '1', 'incol', '居民、栖居者、当地人', '第一变格阳性/通性名词（PAIN 助记之一，由 incolō 派生）'),
+    N('pīrāta', 'pīrāta, pīrātae (m.)', '1', 'pīrāt', '海盗、海贼', '第一变格阳性名词（PAIN 助记之一，借自希腊语 πειρατής）'),
+    N('genius', 'genius, geniī (m.)', '2', 'geni', '守护灵、天赋、才智（古罗马家主守护神）', '第二变格 -ius 罕见呼格缩合词：单数呼格作 genī（非 genie！）'),
+    N('bōs', 'bōs, bovis (m./f.)', '3', 'bov', '公牛、母牛、牛群', '经典不规则第三变格：复数属格 boum，复数与/夺格 būbus / bōbus'),
+    N('os', 'os, ossis (n.)', '3n', 'oss', '骨头、骨骼、骸骨', '短 o！复数主宾 ossa、复属 ossium（切勿与长 ō 的 ōs, ōris 口/面容混淆！）', { id: 'os_bone' }),
+    N('genū', 'genū, genūs (n.)', '4n', 'gen', '膝盖、屈膝', '第四变格中性典范（与 cornū 并列）'),
+    N('lacus', 'lacus, lacūs (m.)', '4', 'lac', '湖泊、水池、蓄水池', '第四变格 -ubus 例外词：复数与/夺格作 lacubus（非 lacibus）', { datAblPlUbus: true }),
+    N('arcus', 'arcus, arcūs (m.)', '4', 'arc', '弓、拱门、凯旋门、彩虹', '第四变格 -ubus 例外词：复数与/夺格作 arcubus（以别于 arx 堡垒的 arcibus！）', { datAblPlUbus: true }),
+    N('quercus', 'quercus, quercūs (f.)', '4', 'querc', '橡树、栎木、橡叶冠（罗马公民勋冠）', '第四变格阴性 -ubus 例外词：复数与/夺格作 quercubus', { datAblPlUbus: true }),
+    A('gracilis', 'gracilis, gracilis, gracile', '3-2', 'gracil', '纤细的、苗条的、素雅简朴的', '六大 -limus 最高级形容词之一：最高级作 gracillimus（非 gracilissimus）'),
+    A('celer', 'celer, celeris, celere', '3-3', 'celer', '迅速的、敏捷的、疾驰的', '第三类三尾保留 e 典范，复数属格例外作 celerum（最高级 celerrimus）', { genPlUm: true }),
+    V('edō', 'edō, ēsse (edere), ēdī, ēsum', null, null, null, null, '吃、进食、吞噬（格言 Edimus ut vīvāmus）', '经典不规则动词：兼有无主题元音长 ē 缩合形（ēs, ēst, ēsse, ēssem），区别于 ēdō（发出/出版）！'),
+    V('fīdō', 'fīdō, fīdere, fīsus sum', '3', 'fīd', null, 'fīs', '信赖、信任、倚靠（+ 与格或夺格）', '四大半异态动词之一（与 audeō, gaudeō, soleō 并列）', { semiDep: true }),
+    V('meminī', 'meminī, meminisse', null, null, null, null, '记得、铭记、牢记（+ 属格或宾格；mementō morī 记住人终有一死）', '著名缺陷完成时动词：仅完成系形态却表现在义，独有将来命令式 mementō / mementōte！'),
+    V('inquam', 'inquam (缺陷引语动词：inquam, inquis, inquit)', null, null, null, null, '说、说道（后置于直接引语内部，如 “Vēnī,” inquit）', '著名缺陷引语动词，无不定式与分词')
   ];
 
   if (Array.isArray(global.LATIN_DICTIONARY)) {

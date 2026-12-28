@@ -96,20 +96,22 @@ window.LATIN_GRAMMAR = [
                     <tr><th>辅音</th><th>古典 IPA</th><th>关键说明（区别于教会拉丁语）</th><th>例词</th></tr>
                   </thead>
                   <tbody>
-                    <tr><td class="lat-cell">c</td><td>/k/</td><td><strong>永远发硬音 /k/</strong>，在 e/i/ae 前也绝不腭化！</td><td class="lat-cell">Cicerō /ˈki.ke.roː/、vīcī /ˈwiː.kiː/</td></tr>
-                    <tr><td class="lat-cell">g</td><td>/ɡ/</td><td>永远发硬浊音 /ɡ/</td><td class="lat-cell">gēns /ɡeːns/、regō /ˈre.ɡoː/</td></tr>
-                    <tr><td class="lat-cell">v</td><td>/w/</td><td>半元音 /w/（如英语 wine），非唇齿音 /v/</td><td class="lat-cell">vēnī /ˈweː.niː/、vir /wir/</td></tr>
-                    <tr><td class="lat-cell">i（辅音）</td><td>/j/ (或 /jj/)</td><td>词首元音前读 /j/（如英语 yes）；元音间读双辅音 /jj/</td><td class="lat-cell">iam /jam/、maior /ˈmaj.jor/</td></tr>
+                    <tr><td class="lat-cell">c</td><td>/k/</td><td><strong>永远发硬音 /k/</strong>，在 e/i/ae 前也绝不腭化！</td><td class="lat-cell">Cicerō /ˈkɪ.kɛ.roː/、vīcī /ˈwiː.kiː/</td></tr>
+                    <tr><td class="lat-cell">g</td><td>/ɡ/</td><td>永远发硬浊音 /ɡ/</td><td class="lat-cell">gēns /ɡeːns/、regō /ˈrɛ.ɡoː/</td></tr>
+                    <tr><td class="lat-cell">v</td><td>/w/</td><td>半元音 /w/（如英语 wine），非唇齿音 /v/</td><td class="lat-cell">vēnī /ˈweː.niː/、vir /wɪr/</td></tr>
+                    <tr><td class="lat-cell">i（辅音）</td><td>/j/ (或 /jj/)</td><td>词首元音前读 /j/（如英语 yes）；元音间读双辅音 /jj/</td><td class="lat-cell">iam /jam/、maior /ˈmaj.jɔr/</td></tr>
                     <tr><td class="lat-cell">r</td><td>/r/</td><td>清晰齿龈颤音（大舌音）</td><td class="lat-cell">Rōma, terra</td></tr>
-                    <tr><td class="lat-cell">s</td><td>/s/</td><td>永远清音 /s/，不浊化成 /z/</td><td class="lat-cell">rosa /ˈro.sa/、Caesar</td></tr>
-                    <tr><td class="lat-cell">t</td><td>/t/</td><td>永远不腭化，ti 读 /ti/ 而非 /tsi/</td><td class="lat-cell">ōrātiō /oːˈraː.ti.oː/</td></tr>
+                    <tr><td class="lat-cell">s</td><td>/s/</td><td>永远清音 /s/，不浊化成 /z/</td><td class="lat-cell">rosa /ˈrɔ.sa/、Caesar</td></tr>
+                    <tr><td class="lat-cell">t</td><td>/t/</td><td>永远不腭化，ti 读 /tɪ/ 而非 /tsi/</td><td class="lat-cell">ōrātiō /oː.ˈraː.tɪ.oː/</td></tr>
                     <tr><td class="lat-cell">qu / gu</td><td>/kʷ/ /ɡʷ/</td><td>圆唇软腭音，u 不独立成音节</td><td class="lat-cell">quī, aqua, lingua</td></tr>
                     <tr><td class="lat-cell">ch, ph, th</td><td>/kʰ/ /pʰ/ /tʰ/</td><td>送气清塞音（希腊借词），ph 非 /f/</td><td class="lat-cell">philosophia, theātrum</td></tr>
-                    <tr><td class="lat-cell">gn</td><td>/ŋn/</td><td>g 发软腭鼻音 /ŋ/（类似 hang-nail）</td><td class="lat-cell">magnus /ˈmaŋ.nus/、rēgnum</td></tr>
+                    <tr><td class="lat-cell">gn</td><td>/ŋn/</td><td>g 发软腭鼻音 /ŋ/（类似 hang-nail）</td><td class="lat-cell">magnus /ˈmaŋ.nʊs/、rēgnum</td></tr>
+                    <tr><td class="lat-cell">bs / bt</td><td>/ps/ /pt/</td><td>清辅音 s/t 前的 b 发生清化同化</td><td class="lat-cell">urbs /ʊrps/、obtineō /ɔp.ˈtɪ.nɛ.oː/</td></tr>
                     <tr><td class="lat-cell">词尾 -m</td><td>鼻化元音</td><td>古典口语中词尾 -m 使前元音鼻化且在元音前可省略</td><td class="lat-cell">Rōmam /ˈroː.mã/</td></tr>
                   </tbody>
                 </table>
               </div>
+              <p class="callout callout-tip" style="margin-top:0.75rem;"><strong>标音体例说明：</strong>本站古典音标引擎采用 W. Sidney Allen《<em>Vox Latīna</em>》严式记音，以 <code>/ɪ, ɛ, ɔ, ʊ/</code> 标示较松弛的短元音（如 <em>Cicerō</em> <code>/ˈkɪ.kɛ.roː/</code>），部分传统教材则简记作宽式 <code>/ˈki.ke.roː/</code>，两者指向同一古典发音。</p>
             `
           },
           {
@@ -147,7 +149,7 @@ window.LATIN_GRAMMAR = [
                       <td class="row-label">c（在 e, i, y, ae, oe 前）</td>
                       <td>恒读硬塞音 <strong>/k/</strong></td>
                       <td>腭化塞擦音 <strong>/tʃ/</strong>（如“奇/切”）</td>
-                      <td class="lat-cell">Cicerō：/ˈki.ke.roː/ vs. /ˈtʃi.tʃe.ro/<br/>caelum：/ˈkae̯.lʊm/ vs. /ˈtʃe.lum/</td>
+                      <td class="lat-cell">Cicerō：/ˈkɪ.kɛ.roː/ vs. /ˈtʃi.tʃe.ro/<br/>caelum：/ˈkae̯.lʊm/ vs. /ˈtʃe.lum/</td>
                     </tr>
                     <tr>
                       <td class="row-label">g（在 e, i, y, ae, oe 前）</td>
@@ -159,7 +161,7 @@ window.LATIN_GRAMMAR = [
                       <td class="row-label">sc / xc（在前元音前）</td>
                       <td><strong>/sk/</strong>、<strong>/k.sk/</strong></td>
                       <td><strong>/ʃ/</strong>（如英语 sh）、<strong>/k.ʃ/</strong></td>
-                      <td class="lat-cell">sciō：/ˈski.oː/ vs. /ˈʃi.o/<br/>excelsīs：/ɛkˈskɛl.siːs/ vs. /ekˈʃel.sis/</td>
+                      <td class="lat-cell">sciō：/ˈskɪ.oː/ vs. /ˈʃi.o/<br/>excelsīs：/ɛks.ˈkɛl.siːs/ vs. /ek.ˈʃel.sis/</td>
                     </tr>
                     <tr>
                       <td class="row-label">ae / oe</td>
@@ -1361,13 +1363,13 @@ window.GRAMMAR_QUIZ_BANK = [
     category: '语音与正字',
     prompt: '在纯正古典拉丁语正字与复原发音（Restitūta）中，下列哪一项拼写与读音完全正确？',
     options: [
-      'Iūlius Cicerō — /ˈjuː.li.us ˈki.ke.roː/',
+      'Iūlius Cicerō — /ˈjuː.lɪ.ʊs ˈkɪ.kɛ.roː/',
       'Jūlius Cicerō — /ˈdʒuː.li.us ˈtʃi.tʃe.roː/',
       'Iulius Cicerō — /ˈju.li.us ˈsi.se.roː/',
       'Jūlius Caesar — /ˈjuː.li.us ˈseː.zar/'
     ],
     answer: 0,
-    explanation: '古典拉丁语无字母 j（须作 Iūlius），且字母 c 在任何元音前一律发硬音 /k/，故 Cicerō 读作 /ˈki.ke.roː/。'
+    explanation: '古典拉丁语无字母 j（须作 Iūlius），且字母 c 在任何元音前一律发硬音 /k/，故 Cicerō 严式 IPA 读作 /ˈkɪ.kɛ.roː/（宽式常简记 /ˈki.ke.roː/）。'
   },
   {
     id: 'q2',

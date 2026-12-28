@@ -63,10 +63,71 @@
     return ch && VOWELS.indexOf(ch.toLowerCase()) !== -1;
   }
 
+  // Distinguish true hiatus (poēta, coēgit, āēr, aēneus, Isrāēl) from diphthongs ae/oe
+  function isHiatusAeOe(w, idx) {
+    const ch = w[idx] || '';
+    const next = w[idx + 1] || '';
+    const pair = stripMacrons(ch + next);
+    if (pair !== 'ae' && pair !== 'oe') return false;
+    // Any macron on either vowel proves hiatus (diphthongs ae/oe never take macrons on a/o/e)
+    if (/[āēō]/.test(ch) || /[āēō]/.test(next)) return true;
+    const wPlain = stripMacrons(w);
+    const rest = wPlain.slice(idx);
+    if (pair === 'oe') {
+      if (wPlain.startsWith('poet') || wPlain.startsWith('poem')) return idx === 1;
+      if (/^co(eg|erc|em)/.test(wPlain)) return idx === 1;
+      if (/^(noe|ioel|joel|aloe)$/.test(wPlain)) return true;
+      if (/^hero(e|em|es)$/.test(wPlain)) return idx === 3;
+    }
+    if (pair === 'ae') {
+      if (/^aer($|[ieaou])/.test(wPlain)) return idx === 0;
+      if (/^aene(us|um|o|orum|os|arum)$/.test(wPlain)) return idx === 0; // aēneus (hiatus), NOT Aenēās (diphthong)
+      if (/^(israel|michael|raphael|ismael)/.test(wPlain) && rest.startsWith('ael')) return true;
+    }
+    return false;
+  }
+
+  function isPostUConsI(wPlain, idx) {
+    if (wPlain[idx] !== 'i' || idx < 2 || wPlain[idx - 1] !== 'u') return false;
+    if (!isVowel(wPlain[idx + 1])) return false;
+    if (/^[ch]uius/.test(wPlain) && idx === 2) return 'geminate';
+    if (/^h?alleluia$/.test(wPlain) && idx === wPlain.length - 2) return 'single';
+    return false;
+  }
+
+  function isCompoundConsI(wPlain, idx) {
+    if (wPlain[idx] !== 'i' || !isVowel(wPlain[idx + 1])) return false;
+    const m = wPlain.match(/^(con|ad|in|sub|ob|ab|dis|tra|pro|de|re|se|per)/);
+    if (!m || idx !== m[0].length) return false;
+    const stem = wPlain.slice(idx);
+    return /^(iur|iuv|iac|iust|iung|iug|iunx|iudic|iect|iecer|iecis|iun)/.test(stem);
+  }
+
+  function isLabiovelarSu(wPlain, idx) {
+    if (wPlain[idx] !== 's' || wPlain[idx + 1] !== 'u') return false;
+    const rest = wPlain.slice(idx);
+    if (!/^su(av|ad|es|et)/.test(rest)) return false;
+    const before = wPlain.slice(0, idx);
+    return before === '' || /^(per|dis|con|ad|as|in|man)$/.test(before);
+  }
+
+  function isEncliticNe(wPlain) {
+    return (
+      wPlain.length > 3 &&
+      wPlain.endsWith('ne') &&
+      !LEXICAL_NE.has(wPlain) &&
+      !/(min|din|gin|tin|rin|vin|cin|lin|nin|pin|on|an|en)e$/.test(wPlain)
+    );
+  }
+
   function wordToClassicalIPA(rawWord) {
     const clean = rawWord.replace(/[^A-Za-zāēīōūȳĀĒĪŌŪȲ]/g, '');
     if (!clean) return '';
     let w = clean.toLowerCase();
+    const wPlain = stripMacrons(w);
+
+    // Special liturgical Hebrew loanword (always unmacronized in Vulgate/Hymns, penult -lū- stressed)
+    if (/^h?alleluia$/.test(wPlain)) return (wPlain.startsWith('h') ? '/hal.lɛ.ˈluː.ja/' : '/al.lɛ.ˈluː.ja/');
 
     // Tokenize into units: vowels/diphthongs vs consonants
     const diphthongs = new Set(['ae', 'oe', 'au', 'eu']);
@@ -79,25 +140,29 @@
       const prev = i > 0 ? w[i - 1] : '';
 
       // Special ui diphthong in cui, huic
-      if ((w === 'cui' || w === 'huic') && ch === 'u' && next === 'i') {
+      if ((wPlain === 'cui' || wPlain === 'huic') && ch === 'u' && next === 'i') {
         units.push({ type: 'V', raw: 'ui', ipa: 'ui̯', long: true });
         i += 2;
         continue;
       }
 
-      // Consonantal i: word-initial before vowel (iam, iūlius, iuppiter)
-      // or intervocalic (maior, cuius, eius, troia)
-      // or after prefix con/ad/in/sub/ab/ob/prō/dē/trā/dis + i + vowel
+      // Consonantal i: word-initial, intervocalic (incl. cuius/huius/Alleluia), or compound prefix + i
       if (ch === 'i' && isVowel(next)) {
+        const postU = isPostUConsI(wPlain, i);
+        if (postU === 'geminate') {
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          i += 1;
+          continue;
+        }
+        if (postU === 'single') {
+          units.push({ type: 'C', raw: 'i', ipa: 'j' });
+          i += 1;
+          continue;
+        }
         const isInitialConsI = (i === 0);
-        const isIntervocalic = (i > 0 && isVowel(prev) && !['u', 'q'].includes(prev));
-        const isCompoundConsI = (
-          /^(con|ad|in|sub|ob|ab|dis|trā|prō|dē|re|se)i/.test(w) &&
-          i === w.match(/^(con|ad|in|sub|ob|ab|dis|trā|prō|dē|re|se)/)[0].length &&
-          !/^(ad|in|con|re|de|pro)(iē|ī|ia$)/.test(w) &&
-          /^(coni|adiuv|adiac|iniūr|iniūst|subic|obic|dēic|prōic|conic|trāic|abi|dei)/.test(w)
-        );
-        if (isInitialConsI) {
+        const isIntervocalic = (i > 0 && isVowel(prev) && !['u', 'ū', 'q'].includes(prev));
+        if (isInitialConsI || isCompoundConsI(wPlain, i)) {
           units.push({ type: 'C', raw: 'i', ipa: 'j' });
           i += 1;
           continue;
@@ -109,14 +174,9 @@
           i += 1;
           continue;
         }
-        if (isCompoundConsI) {
-          units.push({ type: 'C', raw: 'i', ipa: 'j' });
-          i += 1;
-          continue;
-        }
       }
 
-      // qu -> kʷ, ngu + vowel -> ŋɡʷ
+      // qu -> kʷ, ngu + vowel -> ŋɡʷ, labiovelar su (suāvis, suādeō, suēscō) -> sw
       if (ch === 'q' && next === 'u') {
         units.push({ type: 'C', raw: 'qu', ipa: 'kʷ' });
         i += 2;
@@ -124,6 +184,11 @@
       }
       if (ch === 'g' && next === 'u' && prev === 'n' && isVowel(w[i + 2])) {
         units.push({ type: 'C', raw: 'gu', ipa: 'ɡʷ' });
+        i += 2;
+        continue;
+      }
+      if (isLabiovelarSu(wPlain, i)) {
+        units.push({ type: 'C', raw: 'su', ipa: 'sw' });
         i += 2;
         continue;
       }
@@ -136,8 +201,8 @@
         continue;
       }
 
-      // Diphthongs
-      if (diphthongs.has(ch + next)) {
+      // Diphthongs (skipping hiatus pairs like poēta, coēgit, āēr, aēneus)
+      if (diphthongs.has(ch + next) && !isHiatusAeOe(w, i)) {
         units.push({ type: 'V', raw: ch + next, ipa: ch + next + '̯', long: true });
         i += 2;
         continue;
@@ -159,11 +224,18 @@
         continue;
       }
 
-      // Double consonants x, z
+      // Classical voicing assimilation: bs -> ps, bt -> pt (urbs, plēbs, obtineō, subtīlis)
+      if (ch === 'b' && (next === 's' || next === 't')) {
+        units.push({ type: 'C', raw: 'b', ipa: 'p' });
+        i += 1;
+        continue;
+      }
+
+      // Double consonants x (reducing exs- -> ks), z
       if (ch === 'x') {
         units.push({ type: 'C', raw: 'k', ipa: 'k' });
         units.push({ type: 'C', raw: 's', ipa: 's' });
-        i += 1;
+        i += (next === 's' ? 2 : 1);
         continue;
       }
       if (ch === 'z') {
@@ -255,7 +327,10 @@
     } else if (syllables.length >= 3) {
       const penult = syllables.length - 2;
       // Enclitic stress shift for words clearly bearing -que/-ve/-ne
-      if (/(que|ve)$/.test(w) && !LEXICAL_QUE.has(stripMacrons(w)) && !LEXICAL_VE.has(stripMacrons(w))) {
+      if (
+        (/(que|ve)$/.test(wPlain) && !LEXICAL_QUE.has(wPlain) && !LEXICAL_VE.has(wPlain)) ||
+        isEncliticNe(wPlain)
+      ) {
         stressIdx = penult;
       } else {
         stressIdx = syllables[penult].heavy ? penult : penult - 1;
@@ -281,7 +356,8 @@
     const nxt = w[idx + 1] || '';
     if (FRONT_VOWELS.has(ch)) return true;
     const pair = stripMacrons(ch + nxt);
-    return pair === 'ae' || pair === 'oe';
+    if ((pair === 'ae' || pair === 'oe') && !isHiatusAeOe(w, idx)) return true;
+    return false;
   }
 
   function wordToEcclesiasticalIPA(rawWord) {
@@ -290,9 +366,10 @@
     const w = clean.toLowerCase();
     const wPlain = stripMacrons(w);
 
-    // Special Italianate Ecclesiastical exceptions: mihi / nihil -> /k/
+    // Special Italianate Ecclesiastical exceptions: mihi / nihil -> /k/, Alleluia -> /al.le.ˈlu.ja/
     if (wPlain === 'mihi' || wPlain === 'michi') return '/ˈmi.ki/';
     if (wPlain === 'nihil' || wPlain === 'nichil') return '/ˈni.kil/';
+    if (/^h?alleluia$/.test(wPlain)) return '/al.le.ˈlu.ja/';
 
     const units = [];
     let i = 0;
@@ -303,7 +380,6 @@
       const next = w[i + 1] || '';
       const nextP = stripMacrons(next);
       const next2 = w[i + 2] || '';
-      const next2P = stripMacrons(next2);
       const prev = i > 0 ? w[i - 1] : '';
       const prevP = stripMacrons(prev);
 
@@ -316,32 +392,41 @@
 
       // j -> /j/
       if (chP === 'j') {
+        if (units.length && units[units.length - 1].type === 'V') units[units.length - 1].heavy = true;
         units.push({ type: 'C', ipa: 'j' });
         i += 1;
         continue;
       }
 
-      // Consonantal i
+      // Consonantal i (initial, post-u in cuius/huius/Alleluia, intervocalic, or compound prefix + i)
       if (chP === 'i' && isVowel(next)) {
+        const postU = isPostUConsI(wPlain, i);
         const isInit = i === 0;
         const isInter = i > 0 && isVowel(prev) && !['u', 'q'].includes(prevP);
-        if (isInit || isInter) {
+        if (postU || isInit || isInter || isCompoundConsI(wPlain, i)) {
+          // Preserve classical geminate-j penultimate weight (e.g. Pompeius /pom.ˈpe.jus/)
+          if ((isInter || postU === 'geminate') && units.length && units[units.length - 1].type === 'V') {
+            units[units.length - 1].heavy = true;
+          }
           units.push({ type: 'C', ipa: 'j' });
           i += 1;
           continue;
         }
       }
 
-      // qu -> kw, ngu + vowel -> ŋɡw
+      // qu -> single onset kw, ngu + vowel -> single onset ɡw, labiovelar su -> sw
       if (chP === 'q' && nextP === 'u') {
-        units.push({ type: 'C', ipa: 'k' });
-        units.push({ type: 'C', ipa: 'w' });
+        units.push({ type: 'C', ipa: 'kw' });
         i += 2;
         continue;
       }
       if (chP === 'g' && nextP === 'u' && prevP === 'n' && isVowel(next2)) {
-        units.push({ type: 'C', ipa: 'ɡ' });
-        units.push({ type: 'C', ipa: 'w' });
+        units.push({ type: 'C', ipa: 'ɡw' });
+        i += 2;
+        continue;
+      }
+      if (isLabiovelarSu(wPlain, i)) {
+        units.push({ type: 'C', ipa: 'sw' });
         i += 2;
         continue;
       }
@@ -362,8 +447,8 @@
         continue;
       }
 
-      // sc + front vowel -> ʃ (e.g., scio, descendit)
-      if (chP === 's' && nextP === 'c' && isFrontStart(w, i + 2)) {
+      // sc + front vowel -> ʃ (e.g., scio, descendit; skip morpheme boundary in huiusce)
+      if (chP === 's' && nextP === 'c' && isFrontStart(w, i + 2) && !wPlain.slice(0, i + 1).endsWith('uius')) {
         units.push({ type: 'C', ipa: 'ʃ' });
         i += 2;
         continue;
@@ -377,7 +462,7 @@
         continue;
       }
 
-      // c + front vowel -> tʃ (e.g., caelum, Cicero, pace)
+      // c + front vowel -> tʃ (e.g., caelum, Cicero, pace; NOT coēgit!)
       if (chP === 'c' && isFrontStart(w, i + 1)) {
         units.push({ type: 'C', ipa: 'tʃ' });
         i += 1;
@@ -405,14 +490,14 @@
         continue;
       }
 
-      // ae / oe monophthongized to /e/
-      if ((chP === 'a' || chP === 'o') && nextP === 'e') {
+      // ae / oe monophthongized to /e/ (ONLY true diphthongs, NOT hiatus poēta/coēgit/āēr/aēneus/Isrāēl!)
+      if ((chP === 'a' || chP === 'o') && nextP === 'e' && !isHiatusAeOe(w, i)) {
         units.push({ type: 'V', ipa: 'e', heavy: true });
         i += 2;
         continue;
       }
       // au / eu diphthongs preserved
-      if ((chP === 'a' || chP === 'e') && nextP === 'u') {
+      if ((chP === 'a' || chP === 'e') && nextP === 'u' && !/[āēū]/.test(ch + next)) {
         units.push({ type: 'V', ipa: chP + 'u̯', heavy: true });
         i += 2;
         continue;
@@ -427,8 +512,13 @@
         continue;
       }
 
-      // x -> ks, z -> dz
-      if (chP === 'x') { units.push({ type: 'C', ipa: 'k' }); units.push({ type: 'C', ipa: 's' }); i += 1; continue; }
+      // x -> ks (reducing exs- -> ks), z -> dz
+      if (chP === 'x') {
+        units.push({ type: 'C', ipa: 'k' });
+        units.push({ type: 'C', ipa: 's' });
+        i += (nextP === 's' ? 2 : 1);
+        continue;
+      }
       if (chP === 'z') { units.push({ type: 'C', ipa: 'dz' }); i += 1; continue; }
 
       // Intervocalic s -> z (common Italianate ecclesiastical usage)
@@ -461,6 +551,7 @@
       if (consCount === 0) sylStarts.push(v2);
       else if (consCount === 1) sylStarts.push(v1 + 1);
       else if (consCount === 2 && muta.has(units[v1 + 1].ipa) && liquida.has(units[v1 + 2].ipa)) sylStarts.push(v1 + 1);
+      else if (consCount >= 3 && muta.has(units[v2 - 2].ipa) && liquida.has(units[v2 - 1].ipa)) sylStarts.push(v2 - 2);
       else sylStarts.push(v2 - 1);
     }
 
@@ -482,8 +573,14 @@
     if (syllables.length === 2) stressIdx = 0;
     else if (syllables.length >= 3) {
       const penult = syllables.length - 2;
-      if (/(que|ve)$/.test(wPlain) && !LEXICAL_QUE.has(wPlain) && !LEXICAL_VE.has(wPlain)) stressIdx = penult;
-      else stressIdx = syllables[penult].heavy ? penult : penult - 1;
+      if (
+        (/(que|ve)$/.test(wPlain) && !LEXICAL_QUE.has(wPlain) && !LEXICAL_VE.has(wPlain)) ||
+        isEncliticNe(wPlain)
+      ) {
+        stressIdx = penult;
+      } else {
+        stressIdx = syllables[penult].heavy ? penult : penult - 1;
+      }
     }
 
     return '/' + syllables.map((s, idx) => (idx === stressIdx ? 'ˈ' : '') + s.ipa).join('.') + '/';
@@ -498,15 +595,29 @@
   function explainPronunciationDiffs(rawText) {
     const t = (rawText || '').toLowerCase();
     const tPlain = stripMacrons(t);
+    const tokens = t.split(/[^a-zāēīōūȳ]+/).filter(Boolean);
+    const hasTrueDiphthongAeOe = tokens.some((tok) => {
+      for (let k = 0; k < tok.length - 1; k++) {
+        const p = stripMacrons(tok[k] + tok[k + 1]);
+        if ((p === 'ae' || p === 'oe') && !isHiatusAeOe(tok, k)) return true;
+      }
+      return false;
+    });
+    const hasPalatalC = tokens.some((tok) => {
+      for (let k = 0; k < tok.length - 1; k++) {
+        if (tok[k] === 'c' && tok[k - 1] !== 's' && isFrontStart(tok, k + 1)) return true;
+      }
+      return false;
+    });
     const diffs = [];
     if (/[āēīōūȳ]/.test(t)) diffs.push('自然长元音：古典严格区分长短音（如 /aː/ vs /a/），教会拉丁语基本不再区分元音长短。');
-    if (/(^|[^s])c(e|ē|i|ī|y|ȳ|ae|oe)/.test(t)) diffs.push('c + 前元音 (e/i/ae/oe)：古典恒发硬音 /k/，教会腭化为 /tʃ/（如 Cicerō, caelum）。');
+    if (hasPalatalC) diffs.push('c + 前元音 (e/i/ae/oe)：古典恒发硬音 /k/，教会腭化为 /tʃ/（如 Cicerō, caelum；元音分立如 coēgit 不腭化）。');
     if (/sc(e|ē|i|ī|ae|oe)/.test(t)) diffs.push('sc + 前元音：古典读 /sk/，教会读 /ʃ/（如 sciō, dēscendit）。');
     if (/xc(e|ē|i|ī|ae|oe)/.test(t)) diffs.push('xc + 前元音：古典读 /ksk/，教会读 /kʃ/（如 excelsīs）。');
     if (/g(e|ē|i|ī|y|ȳ|ae|oe)/.test(t)) diffs.push('g + 前元音：古典恒发硬音 /ɡ/，教会腭化为 /dʒ/（如 gēns, rēgīna, angelus）。');
     if (/gn/.test(tPlain)) diffs.push('gn 组合：古典读 /ŋn/，教会读意大利式腭鼻音 /ɲ/（如 Agnus, magnus）。');
     if (/[^stx]ti[aeiouāēīōū]/.test(t)) diffs.push('ti + 元音：古典保持 /ti/，教会塞擦化为 /tsi/（如 grātia, ōrātiō）。');
-    if (/(ae|oe)/.test(tPlain)) diffs.push('ae / oe：古典读双元音 /ae̯, oe̯/，教会单元音化为 /e/（如 Caesar, caelum）。');
+    if (hasTrueDiphthongAeOe) diffs.push('ae / oe：古典读双元音 /ae̯, oe̯/，教会单元音化为 /e/（如 Caesar, caelum；元音分立 poēta / āēr 除外）。');
     if (/v/.test(tPlain)) diffs.push('字母 v：古典发半元音 /w/，教会发唇齿浊擦音 /v/（如 vēnī, vīta）。');
     if (/ph/.test(tPlain)) diffs.push('ph（希腊借词）：古典读送气清塞音 /pʰ/，教会读擦音 /f/（如 philosophia）。');
     if (/\b(mihi|michi|nihil|nichil)\b/.test(tPlain)) diffs.push('mihi / nihil：古典 h 轻吐气，罗马教会习惯将中间 h 读作 /k/（/ˈmi.ki/, /ˈni.kil/）。');
@@ -612,6 +723,23 @@
     'senex': {
       sg: ['senex', 'senis', 'senī', 'senem', 'sene', 'senex'],
       pl: ['senēs', 'senum', 'senibus', 'senēs', 'senibus', 'senēs']
+    },
+    'bos': {
+      sg: ['bōs', 'bovis', 'bovī', 'bovem', 'bove', 'bōs'],
+      pl: ['bovēs', 'boum', 'būbus / bōbus', 'bovēs', 'būbus / bōbus', 'bovēs']
+    },
+    'os_bone': {
+      sg: ['os', 'ossis', 'ossī', 'os', 'osse', 'os'],
+      pl: ['ossa', 'ossium', 'ossibus', 'ossa', 'ossibus', 'ossa']
+    },
+    'iesus': {
+      sg: ['Iēsūs', 'Iēsū', 'Iēsū', 'Iēsum', 'Iēsū', 'Iēsū'],
+      pl: ['—', '—', '—', '—', '—', '—'],
+      extra: [
+        { form: 'Jesus', label: '教会/后世拼写 主格' },
+        { form: 'Jesu', label: '教会/后世拼写 属/与/夺/呼格' },
+        { form: 'Jesum', label: '教会/后世拼写 宾格' }
+      ]
     }
   };
 
@@ -628,8 +756,8 @@
   function declineNoun(entry) {
     if (!entry || entry.pos !== 'n.') return null;
     const key = normalizeQuery(entry.lemma);
-    if (IRREGULAR_NOUNS[key]) {
-      const ir = IRREGULAR_NOUNS[key];
+    const ir = IRREGULAR_NOUNS[entry.id] || IRREGULAR_NOUNS[key];
+    if (ir) {
       return {
         cases: ['主格 Nom.', '属格 Gen.', '与格 Dat.', '宾格 Acc.', '夺格 Abl.', '呼格 Voc.'],
         sg: ir.sg.map(makeRaw),
@@ -737,25 +865,27 @@
     let pl = { m: [], f: [], n: [] };
 
     if (t === '12' || t === '12er' || t === '12pronom') {
-      const nomM = (t === '12er' || (t === '12pronom' && plain.endsWith('er'))) ? makeRaw(entry.lemma) : makePart(s, 'us');
-      const nomN = plain === 'alius' ? makeRaw('aliud') : makePart(s, 'um');
-      const genS = t === '12pronom' ? (plain === 'alius' ? makeRaw('alterīus / alīus') : makePart(s, 'īus')) : null;
-      const datS = t === '12pronom' ? makePart(s, 'ī') : null;
+      const suf = entry.suffix || '';
+      const mk = (end) => suf ? makePart(s, end + suf) : makePart(s, end);
+      const nomM = (t === '12er' || (t === '12pronom' && plain.endsWith('er'))) ? makeRaw(entry.lemma) : mk('us');
+      const nomN = plain === 'alius' ? makeRaw('aliud') : mk('um');
+      const genS = t === '12pronom' ? (plain === 'alius' ? makeRaw('alterīus / alīus') : mk('īus')) : null;
+      const datS = t === '12pronom' ? mk('ī') : null;
 
-      sg.m = [nomM, genS || makePart(s, 'ī'), datS || makePart(s, 'ō'), makePart(s, 'um'), makePart(s, 'ō')];
-      sg.f = [makePart(s, 'a'), genS || makePart(s, 'ae'), datS || makePart(s, 'ae'), makePart(s, 'am'), makePart(s, 'ā')];
-      sg.n = [nomN, genS || makePart(s, 'ī'), datS || makePart(s, 'ō'), nomN, makePart(s, 'ō')];
+      sg.m = [nomM, genS || mk('ī'), datS || mk('ō'), mk('um'), mk('ō')];
+      sg.f = [mk('a'), genS || mk('ae'), datS || mk('ae'), mk('am'), mk('ā')];
+      sg.n = [nomN, genS || mk('ī'), datS || mk('ō'), nomN, mk('ō')];
 
-      pl.m = [makePart(s, 'ī'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'ōs'), makePart(s, 'īs')];
-      pl.f = [makePart(s, 'ae'), makePart(s, 'ārum'), makePart(s, 'īs'), makePart(s, 'ās'), makePart(s, 'īs')];
-      pl.n = [makePart(s, 'a'), makePart(s, 'ōrum'), makePart(s, 'īs'), makePart(s, 'a'), makePart(s, 'īs')];
+      pl.m = [mk('ī'), mk('ōrum'), mk('īs'), mk('ōs'), mk('īs')];
+      pl.f = [mk('ae'), mk('ārum'), mk('īs'), mk('ās'), mk('īs')];
+      pl.n = [mk('a'), mk('ōrum'), mk('īs'), mk('a'), mk('īs')];
     } else if (t === '3-2' || t === '3-1' || t === '3-3') {
       const nomM = t === '3-2' ? makePart(s, 'is') : makeRaw(entry.lemma);
       const nomF = t === '3-1' ? makeRaw(entry.lemma) : makePart(s, 'is');
       const nomN = t === '3-1' ? makeRaw(entry.lemma) : makePart(s, 'e');
       const isConsStem = !!entry.consStem;
       const ablSg = (isConsStem && !entry.ablSgI) ? makePart(s, 'e') : makePart(s, 'ī');
-      const genPl = isConsStem ? makePart(s, 'um') : makePart(s, 'ium');
+      const genPl = (isConsStem || entry.genPlUm) ? makePart(s, 'um') : makePart(s, 'ium');
       const neutPl = entry.noNeutPl
         ? makeRaw('—')
         : (entry.neutPlA ? makeRaw(s + 'a / ' + s + 'ia') : (isConsStem ? makePart(s, 'a') : makePart(s, 'ia')));
@@ -1065,6 +1195,72 @@
       },
       inf: { perfAct: 'ōdisse' },
       part: { futAct: 'ōsūrus, -a, -um' }
+    },
+    'memini': {
+      indAct: {
+        perf: ['meminī', 'meministī', 'meminit', 'meminimus', 'meministis', 'meminērunt'],
+        plup: ['memineram', 'meminerās', 'meminerat', 'meminerāmus', 'meminerātis', 'meminerant'],
+        futp: ['meminerō', 'memineris', 'meminerit', 'meminerimus', 'memineritis', 'meminerint']
+      },
+      subjAct: {
+        perf: ['meminerim', 'meminerīs', 'meminerit', 'meminerīmus', 'meminerītis', 'meminerint'],
+        plup: ['meminissem', 'meminissēs', 'meminisset', 'meminissēmus', 'meminissētis', 'meminissent']
+      },
+      imp: { sg: 'mementō', pl: 'mementōte' },
+      inf: { perfAct: 'meminisse' }
+    },
+    'aio': {
+      indAct: {
+        pres: ['āiō', 'ais', 'ait', '—', '—', 'āiunt'],
+        impf: ['āiēbam', 'āiēbās', 'āiēbat', 'āiēbāmus', 'āiēbātis', 'āiēbant'],
+        perf: ['—', '—', 'ait', '—', '—', '—']
+      },
+      subjAct: {
+        pres: ['—', 'āiās', 'āiat', '—', '—', 'āiant']
+      },
+      part: { presAct: 'āiēns, āientis' }
+    },
+    'inquam': {
+      indAct: {
+        pres: ['inquam', 'inquis', 'inquit', 'inquimus', '(inquitis)', 'inquiunt'],
+        impf: ['—', '—', 'inquiēbat', '—', '—', '—'],
+        fut:  ['—', 'inquiēs', 'inquiet', '—', '—', '—'],
+        perf: ['—', 'inquistī', 'inquit', '—', '—', '—']
+      },
+      imp: { sg: 'inque', pl: '—' }
+    },
+    'edo': {
+      indAct: {
+        pres: ['edō', 'ēs / edis', 'ēst / edit', 'edimus', 'ēstis / editis', 'edunt'],
+        impf: ['edēbam', 'edēbās', 'edēbat', 'edēbāmus', 'edēbātis', 'edēbant'],
+        fut:  ['edam', 'edēs', 'edet', 'edēmus', 'edētis', 'edent'],
+        perf: ['ēdī', 'ēdistī', 'ēdit', 'ēdimus', 'ēdistis', 'ēdērunt'],
+        plup: ['ēderam', 'ēderās', 'ēderat', 'ēderāmus', 'ēderātis', 'ēderant'],
+        futp: ['ēderō', 'ēderis', 'ēderit', 'ēderimus', 'ēderitis', 'ēderint']
+      },
+      indPass: {
+        pres: ['edor', 'ederis', 'ēstur / editur', 'edimur', 'ediminī', 'eduntur'],
+        impf: ['edēbar', 'edēbāris', 'edēbātur', 'edēbāmur', 'edēbāminī', 'edēbantur'],
+        fut:  ['edar', 'edēris', 'edētur', 'edēmur', 'edēminī', 'edentur'],
+        perf: ['ēsus sum', 'ēsus es', 'ēsus est', 'ēsī sumus', 'ēsī estis', 'ēsī sunt'],
+        plup: ['ēsus eram', 'ēsus erās', 'ēsus erat', 'ēsī erāmus', 'ēsī erātis', 'ēsī erant'],
+        futp: ['ēsus erō', 'ēsus eris', 'ēsus erit', 'ēsī erimus', 'ēsī eritis', 'ēsī erunt']
+      },
+      subjAct: {
+        pres: ['edam / edim', 'edās / edīs', 'edat / edit', 'edāmus / edīmus', 'edātis / edītis', 'edant / edint'],
+        impf: ['ēssem / ederem', 'ēssēs / ederēs', 'ēsset / ederet', 'ēssēmus / ederēmus', 'ēssētis / ederētis', 'ēssent / ederent'],
+        perf: ['ēderim', 'ēderīs', 'ēderit', 'ēderīmus', 'ēderītis', 'ēderint'],
+        plup: ['ēdissem', 'ēdissēs', 'ēdisset', 'ēdissēmus', 'ēdissētis', 'ēdissent']
+      },
+      subjPass: {
+        pres: ['edar', 'edāris', 'edātur', 'edāmur', 'edāminī', 'edantur'],
+        impf: ['ederer', 'ederēris', 'ēssētur / ederētur', 'ederēmur', 'ederēminī', 'ederentur'],
+        perf: ['ēsus sim', 'ēsus sīs', 'ēsus sit', 'ēsī sīmus', 'ēsī sītis', 'ēsī sint'],
+        plup: ['ēsus essem', 'ēsus essēs', 'ēsus esset', 'ēsī essēmus', 'ēsī essētis', 'ēsī essent']
+      },
+      imp: { sg: 'ēs / ede', pl: 'ēste / edite' },
+      inf: { presAct: 'ēsse / edere', presPass: 'edī', perfAct: 'ēdisse', perfPass: 'ēsus esse', futAct: 'ēsūrus esse' },
+      part: { presAct: 'edēns, edentis', perfPass: 'ēsus, -a, -um', futAct: 'ēsūrus, -a, -um', gerundive: 'edendus, -a, -um' }
     }
   };
 
@@ -1368,6 +1564,18 @@
         res.indPass = { pres: presP, impf: impfP, fut: futP, perf: perfP, plup: plupP, futp: futpP };
         res.subjPass = { pres: subjPresP, impf: subjImpfP, perf: subjPerfP, plup: subjPlupP };
       }
+    } else if (entry.impPass) {
+      // Strictly intransitive verbs used passively ONLY impersonally in 3s neuter (pugnātur, mihi persuādētur, ventum est)
+      const neut3s = (aux) => sp ? ['—', '—', sp + 'um ' + aux, '—', '—', '—'] : null;
+      res.isImpersonalPassive = true;
+      res.indPass = {
+        pres: only3s(presP), impf: only3s(impfP), fut: only3s(futP),
+        perf: neut3s('est'), plup: neut3s('erat'), futp: neut3s('erit')
+      };
+      res.subjPass = {
+        pres: only3s(subjPresP), impf: only3s(subjImpfP),
+        perf: neut3s('sit'), plup: neut3s('esset')
+      };
     }
     return res;
   }
@@ -1844,6 +2052,24 @@
       summary: '主格作 senex，斜格词干缩短为 sen-（非 i-干，复数属格作 senum）。',
       sg: { 1: '不规则词干 sen-', 2: '不规则词干 sen-', 3: '不规则词干 sen-', 4: '不规则词干 sen-' },
       pl: { 1: '非 i-干复属 senum（非 senium）' }
+    },
+    'bos': {
+      badge: '不规则名词', shortBadge: '不规则', tier: 'irregular',
+      summary: '经典不规则第三变格：单主 bōs、斜格词干 bov-，复数属格作 boum，复数与/夺格作 būbus / bōbus（非 *bovibus）。',
+      sg: { 0: '不规则长音主格 bōs', 1: '斜格词干 bov-' },
+      pl: { 1: '不规则复属 boum（非 bovum）', 2: '不规则复与 būbus / bōbus', 4: '不规则复夺 būbus / bōbus' }
+    },
+    'os_bone': {
+      badge: '特殊中性词 / 辨长音', shortBadge: '特殊格', tier: 'special',
+      summary: '短 o 的 os, ossis（骨头），复数主宾作 ossa（非 *ossia）而复数属格作 ossium！切勿与长 ō 的 ōs, ōris（口、面容）混淆。',
+      sg: { 0: '短 o（区别于 ōs, ōris 口！）' },
+      pl: { 0: '中性复主 ossa（非 ossia）', 1: 'i-干复属 ossium', 3: '中性复宾 ossa' }
+    },
+    'iesus': {
+      badge: '礼仪特殊变格', shortBadge: '特殊格', tier: 'special',
+      summary: '源于希腊语 Ἰησοῦς 的圣经/礼仪特殊变格：单数主格 Iēsūs、单数宾格 Iēsum，其余四格（属/与/夺/呼）一律作 Iēsū。',
+      sg: { 0: '礼仪主格 Iēsūs', 1: '四格同形 Iēsū', 2: '四格同形 Iēsū', 3: '宾格 Iēsum', 4: '四格同形 Iēsū', 5: '呼格 Iēsū' },
+      pl: {}
     }
   };
 
@@ -1856,12 +2082,12 @@
 
     // ---- NOUNS ----
     if (entry.pos === 'n.') {
-      if (IRREG_NOUN_DETAILS[key]) {
-        const d = IRREG_NOUN_DETAILS[key];
+      const nd = IRREG_NOUN_DETAILS[entry.id] || IRREG_NOUN_DETAILS[key];
+      if (nd) {
         return {
-          isIrregular: true, tier: d.tier, badge: d.badge, shortBadge: d.shortBadge,
-          summary: d.summary,
-          nounCells: { sg: d.sg || {}, pl: d.pl || {} }
+          isIrregular: true, tier: nd.tier, badge: nd.badge, shortBadge: nd.shortBadge,
+          summary: nd.summary,
+          nounCells: { sg: nd.sg || {}, pl: nd.pl || {} }
         };
       }
       if (entry.decl === '1' && (entry.datAblPlAbus || FIRST_DECL_ABUS.has(key))) {
@@ -1919,6 +2145,13 @@
           isIrregular: true, tier: 'special', badge: '第五变格缺陷复数', shortBadge: '缺陷复',
           summary: '第五变格除 diēs、rēs 外，古典时期其余词均无复数属/与/夺格。',
           nounCells: { sg: {}, pl: { 1: '古典无复属格', 2: '古典无复与格', 4: '古典无复夺格' } }
+        };
+      }
+      if (entry.genPlUm) {
+        return {
+          isIrregular: true, tier: 'special', badge: '特殊复属 -um', shortBadge: '特殊格',
+          summary: `第三类三尾形容词，单夺作 -ī、中复作 -ia，但复数属格古典例外作 ${entry.stem}um（而非 -ium）。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: { 1: `例外复属 ${entry.stem}um` }, f: { 1: `例外复属 ${entry.stem}um` }, n: { 1: `例外复属 ${entry.stem}um` } } }
         };
       }
       if (entry.plOnly) {
@@ -2023,6 +2256,13 @@
           adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: {}, f: {}, n: {} }, comp: true, sup: true }
         };
       }
+      if (entry.genPlUm) {
+        return {
+          isIrregular: true, tier: 'special', badge: '特殊复属 -um', shortBadge: '特殊格',
+          summary: `第三类三尾形容词，单夺作 -ī、中复作 -ia，但复数属格古典例外作 ${entry.stem}um（而非 -ium）。`,
+          adjCells: { sg: { m: {}, f: {}, n: {} }, pl: { m: { 1: `例外复属 ${entry.stem}um` }, f: { 1: `例外复属 ${entry.stem}um` }, n: { 1: `例外复属 ${entry.stem}um` } } }
+        };
+      }
       if (entry.plOnly) {
         return {
           isIrregular: true, tier: 'special', badge: '仅用复数', shortBadge: '仅复数',
@@ -2037,13 +2277,38 @@
     if (entry.pos === 'v.') {
       const irrKey = (!entry.conj && IRREGULAR_VERBS[key]) ? key : entry.irrBase;
       if (irrKey) {
-        if (irrKey === 'odi' || irrKey === 'coepi') {
+        if (irrKey === 'odi' || irrKey === 'coepi' || irrKey === 'memini') {
+          const defSumm = {
+            'odi': '缺陷动词（Verbum dēfectīvum）：仅有完成系统形态，但完成时表“现在意义（我恨）”，过去完成时表过去意义。',
+            'coepi': '缺陷动词：仅有完成系统形态（无现在/未完成/将来时），配被动不定式时自身亦作被动 coeptus sum。',
+            'memini': '缺陷完成时动词：仅有完成系统形态却表“现在意义（我记得）”，另独有将来命令式 mementō / mementōte（切记！）。'
+          };
           return {
             isIrregular: true, tier: 'irregular', badge: '缺陷动词 (仅完成系)', shortBadge: '缺陷',
-            summary: irrKey === 'odi'
-              ? '缺陷动词（Verbum dēfectīvum）：仅有完成系统形态，但完成时表“现在意义（我恨）”，过去完成时表过去意义。'
-              : '缺陷动词：仅有完成系统形态（无现在/未完成/将来时），配被动不定式时自身亦作被动 coeptus sum。',
-            verbCells: { indAct: { perf: ALL_6 }, infPerfAct: true }
+            summary: defSumm[irrKey],
+            verbCells: { indAct: { perf: ALL_6 }, infPerfAct: true, ...(irrKey === 'memini' ? { imp: '独特将来命令式 mementō / mementōte' } : {}) }
+          };
+        }
+        if (irrKey === 'aio' || irrKey === 'inquam') {
+          return {
+            isIrregular: true, tier: 'irregular', badge: '缺陷引语动词', shortBadge: '缺陷',
+            summary: irrKey === 'aio'
+              ? '缺陷动词（Verbum dēfectīvum）：高频用于现在陈述 1s/2s/3s/3p（āiō, ais, ait, āiunt）与未完成时 āiēbam，无不定式。'
+              : '著名缺陷引语动词（常插在直接引语内部）：高频用 inquam / inquis / inquit，无不定式与分词。',
+            verbCells: { indAct: { pres: ALL_6 } }
+          };
+        }
+        if (irrKey === 'edo') {
+          return {
+            isIrregular: true, tier: 'irregular', badge: '不规则 · 无主题元音形', shortBadge: '不规则',
+            summary: '古典“吃”动词除规则第三变位外，兼有与系动词 sum 形似（但长 ē！）的缩合形：ēs, ēst, ēstis, ēsse, ēssem, ēstur。切勿与 ēdō（出版/发出）混淆！',
+            verbCells: {
+              indAct: { pres: { 1: '长 ē 缩合 ēs（区别于 es）', 2: '长 ē 缩合 ēst（区别于 est）', 4: '长 ē 缩合 ēstis' } },
+              indPass: { pres: { 2: '缩合被动 ēstur' } },
+              subjAct: { pres: ALL_6, impf: ALL_6 },
+              imp: '长 ē 缩合命令式 ēs / ēste',
+              infPresAct: '长 ē 缩合不定式 ēsse（区别于 esse！）'
+            }
           };
         }
         if (irrKey === 'do') {

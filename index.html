@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LATĪNA CLASSICA — 古典拉丁语学习工作室</title>
   <meta name="description" content="系统完整的古典拉丁语语法、快速词形还原词典与经典拉丁原著逐句对照阅读器（完整长元音标注，纯正古典拼写无 j）。" />
+  <meta name="theme-color" content="#8c231f" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="LATĪNA CLASSICA — 古典拉丁语学习工作室" />
+  <meta property="og:description" content="完整系统古典拉丁语语法、词形还原与希腊词源词典、古典/教会双读音对比、22 部传世拉丁文献逐句对照精读。" />
+  <meta property="og:url" content="https://latina-classica.pages.dev/" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('latina_classica_theme_v1');
+        var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.dataset.theme = 'dark';
+      } catch (_) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -50,6 +65,9 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <span>快查词典 / 语法</span>
           <kbd>/</kbd>
+        </button>
+        <button class="theme-toggle-btn" id="themeToggleBtn" aria-label="切换日间/夜间护眼主题" title="切换日间/夜间护眼主题">
+          <span id="themeToggleIcon" aria-hidden="true">🌙</span>
         </button>
         <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="打开菜单">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -167,7 +185,7 @@
               <div class="standard-glyph">C /k/ · V /w/</div>
               <div>
                 <strong>古典复原发音 (Restitūta)</strong>
-                <p>词典内置古典拉丁语 IPA 自动转写：<code>c</code> 恒读 /k/（<em>Cicerō</em> /ˈki.ke.roː/，<em>Caesar</em> /ˈkae̯.sar/），<code>g</code> 恒读 /ɡ/，<code>v</code> 读半元音 /w/（<em>vēnī, vīdī, vīcī</em>）。</p>
+                <p>词典内置古典拉丁语严式 IPA 自动转写（遵循 W. Sidney Allen《拉丁之声》规范）：<code>c</code> 恒读 /k/（<em>Cicerō</em> /ˈkɪ.kɛ.roː/，<em>Caesar</em> /ˈkae̯.sar/），<code>g</code> 恒读 /ɡ/，<code>v</code> 读半元音 /w/（<em>vēnī, vīdī, vīcī</em>）。</p>
               </div>
             </div>
           </div>
@@ -242,11 +260,19 @@
             <div class="lab-output" id="labOutput"></div>
           </div>
 
-          <!-- Mode C: Interactive Grammar Quiz -->
+          <!-- Mode C: Interactive Grammar Quiz & Inflection Drill -->
           <div class="grammar-panel" id="grammarPanelQuiz">
             <div class="quiz-header">
-              <h2>古典语法互动自测 <span class="latin-tag">Exercitātiō</span></h2>
-              <p>涵盖语音长短音、名词变格、动词时态语态与经典从句识别，即时解析错题。</p>
+              <div class="quiz-header-top">
+                <div>
+                  <h2>古典语法互动自测 <span class="latin-tag">Exercitātiō</span></h2>
+                  <p>支持专题选择题与引擎驱动的无限变格/变位默写刷题（可专攻不规则词！）。</p>
+                </div>
+                <div class="quiz-mode-switch" id="quizModeTabs">
+                  <button class="seg-btn active" data-quiz-mode="mcq">专题选择题</button>
+                  <button class="seg-btn" data-quiz-mode="drill">⚡ 无限词形刷题</button>
+                </div>
+              </div>
               <div class="quiz-filters" id="quizFilters"></div>
             </div>
             <div class="quiz-stage" id="quizStage"></div>
@@ -406,6 +432,10 @@
           <div class="notebook-actions">
             <button class="btn btn-primary" id="startFlashcardsBtn">开始闪卡复习</button>
             <button class="btn btn-outline" id="seedStarterVocabBtn">载入核心高频词 (12词)</button>
+            <button class="btn btn-outline btn-sm" id="exportAnkiBtn" title="导出制表符分隔文本，可直接导入 Anki 牌组">导出 Anki (.tsv)</button>
+            <button class="btn btn-outline btn-sm" id="exportJsonBtn" title="备份生词本与语法学习进度">备份 (.json)</button>
+            <button class="btn btn-outline btn-sm" id="importJsonBtn" title="从 JSON 备份恢复生词本与进度">导入</button>
+            <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
             <button class="btn btn-ghost" id="clearVocabBtn">清空</button>
           </div>
         </div>
@@ -419,12 +449,18 @@
   <!-- Global Quick-Search Modal (Ctrl+K or /) -->
   <div class="modal-backdrop" id="quickSearchModal" hidden>
     <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="quickModalTitle">
+      <h2 id="quickModalTitle" class="sr-only">全局快查词典与语法</h2>
       <div class="modal-search-row">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="text" id="modalSearchInput" placeholder="随时快查拉丁词、屈折形式、中文释义或语法章节…" autocomplete="off" />
         <kbd>ESC</kbd>
       </div>
       <div class="modal-results" id="modalSearchResults"></div>
+      <div class="modal-footer-hint">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 直接打开</span>
+        <span><kbd>ESC</kbd> 关闭</span>
+      </div>
     </div>
   </div>
 
