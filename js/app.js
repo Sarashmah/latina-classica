@@ -2639,7 +2639,270 @@
 
     window.addEventListener('hashchange', applyHashRoute);
 
+    /* ======================================================================
+       STUDY SHEET & FLASHCARD EXPORT STUDIO (Tabula Memoriae)
+       ====================================================================== */
+    const StudySheet = window.LatinStudySheet;
+    const ssState = {
+      source: 'vocab',
+      workId: WORKS[0] ? WORKS[0].id : '',
+      presetId: 'irreg-verbs',
+      customText: '',
+      template: 'foldable',
+      columns: 1,
+      maskMode: 'none',
+      duplexMirror: true,
+      paradigmMode: 'core',
+      quizDirection: 'latToZh',
+      sortBy: 'order',
+      maxWords: 0,
+      showMacrons: true,
+      showParts: true,
+      showIrreg: true,
+      showIpaClass: true,
+      showIpaEccl: false,
+      showGreek: false,
+      showDeriv: false,
+      showNote: false,
+      showFreq: true,
+      excludeFunctionWords: false,
+      customTitle: ''
+    };
+    let lastBuiltSheet = null;
+
+    function getStudySheetDeps() {
+      return {
+        DICT,
+        WORKS,
+        dictMap,
+        morphIndex,
+        irregMap,
+        Morph,
+        vocabSet: state.vocab,
+        getFilteredDict: () => searchDictionary(state.dictQuery, state.dictPos, state.dictLetter).results
+      };
+    }
+
+    function syncStudySheetControls() {
+      $$('#ssSourceTabs [data-ss-source]').forEach((b) => b.classList.toggle('active', b.dataset.ssSource === ssState.source));
+      $('#ssWorkWrap').hidden = ssState.source !== 'work';
+      $('#ssPresetWrap').hidden = ssState.source !== 'preset';
+      $('#ssCustomTextWrap').hidden = ssState.source !== 'customText';
+
+      $$('#ssTemplateTabs [data-ss-template]').forEach((b) => b.classList.toggle('active', b.dataset.ssTemplate === ssState.template));
+      $('#ssOptFoldable').hidden = ssState.template !== 'foldable';
+      $('#ssOptFlashcards').hidden = ssState.template !== 'flashcards';
+      $('#ssOptParadigms').hidden = ssState.template !== 'paradigms';
+      $('#ssOptQuiz').hidden = ssState.template !== 'quiz';
+
+      $('#ssWorkSelect').value = ssState.workId;
+      $('#ssPresetSelect').value = ssState.presetId;
+      $('#ssFoldCols').value = String(ssState.columns);
+      $('#ssFoldMask').value = ssState.maskMode;
+      $('#ssDuplexMirror').checked = ssState.duplexMirror;
+      $('#ssParadigmMode').value = ssState.paradigmMode;
+      $('#ssQuizDir').value = ssState.quizDirection;
+      $('#ssSortBy').value = ssState.sortBy;
+      $('#ssMaxWords').value = String(ssState.maxWords);
+      $('#ssShowMacrons').checked = ssState.showMacrons;
+      $('#ssShowParts').checked = ssState.showParts;
+      $('#ssShowIrreg').checked = ssState.showIrreg;
+      $('#ssShowIpaClass').checked = ssState.showIpaClass;
+      $('#ssShowIpaEccl').checked = ssState.showIpaEccl;
+      $('#ssShowGreek').checked = ssState.showGreek;
+      $('#ssShowDeriv').checked = ssState.showDeriv;
+      $('#ssShowNote').checked = ssState.showNote;
+      $('#ssExcludeFunc').checked = ssState.excludeFunctionWords;
+    }
+
+    function refreshStudySheetPreview() {
+      if (!StudySheet) return;
+      syncStudySheetControls();
+      const built = StudySheet.buildStudySheet(ssState, getStudySheetDeps());
+      lastBuiltSheet = built;
+
+      const isCoreCheat = ssState.template === 'paradigms' && ssState.paradigmMode === 'core';
+      const statusEl = $('#ssSourceStatus');
+      if (isCoreCheat) {
+        statusEl.textContent = '当前为「古典拉丁语核心语法范式总表」（五大变格 + 四大变位 + 十大不规则动词，无需依赖上方词源）';
+      } else {
+        const extra = built.totalAvailable > built.items.length ? `（已按上限截取前 ${built.items.length} / ${built.totalAvailable} 词）` : '';
+        statusEl.textContent = `已就绪：共 ${built.items.length} 个古典词条${extra}`;
+      }
+
+      const unkEl = $('#ssUnknownHint');
+      if (ssState.source === 'customText' && built.meta.unknownTokens && built.meta.unknownTokens.length) {
+        unkEl.hidden = false;
+        unkEl.textContent = `未匹配专名/罕见词 (${built.meta.unknownTokens.length})：${built.meta.unknownTokens.slice(0, 12).join(', ')}`;
+      } else {
+        unkEl.hidden = true;
+      }
+
+      const metaEl = $('#ssPreviewMeta');
+      const tplNames = { foldable: '双栏对折记忆表', flashcards: '双面裁剪卡片 (2×4)', paradigms: '变格变位速查表', quiz: '空白默写卷+答案页' };
+      metaEl.textContent = `实时 A4 预览 · ${tplNames[ssState.template] || ''}${isCoreCheat ? '' : ` · ${built.items.length} 词`}`;
+
+      const addAllBtn = $('#ssAddAllToVocabBtn');
+      if (addAllBtn) {
+        addAllBtn.hidden = isCoreCheat || ssState.source === 'vocab' || built.items.length === 0;
+      }
+
+      const frame = $('#ssPreviewFrame');
+      if (frame) {
+        // Hide the standalone top print bar inside the live Studio preview iframe
+        frame.srcdoc = built.standaloneHtml.replace(
+          '<div class="ss-topbar-print">',
+          '<div class="ss-topbar-print" style="display:none;">'
+        );
+      }
+    }
+
+    function openStudySheet(presetOpts) {
+      if (!StudySheet) return;
+      if (presetOpts) {
+        Object.assign(ssState, presetOpts);
+      }
+      if (ssState.source === 'vocab' && state.vocab.size === 0 && !(ssState.template === 'paradigms' && ssState.paradigmMode === 'core')) {
+        ssState.source = 'preset';
+        ssState.presetId = 'core-50';
+        showToast('生词本目前为空，已为您自动加载「原著高频核心 50 实词」，也可在左侧自由切换词源！');
+      }
+      $('#studySheetModal').hidden = false;
+      refreshStudySheetPreview();
+    }
+
+    function closeStudySheet() {
+      $('#studySheetModal').hidden = true;
+    }
+
+    // Populate works dropdown in Study Sheet Studio
+    const ssWorkSel = $('#ssWorkSelect');
+    if (ssWorkSel) {
+      ssWorkSel.innerHTML = WORKS.map((w) => `<option value="${escHtml(w.id)}">[${escHtml(w.eraLabel)}] ${escHtml(w.title)} — ${escHtml(w.titleZh)}</option>`).join('');
+    }
+
+    // Contextual entry buttons across Header, Notebook, Classics Reader, Dictionary & Grammar
+    const btnHdr = $('#openStudySheetHeader');
+    if (btnHdr) {
+      btnHdr.addEventListener('click', () => {
+        if (state.view === 'classics') openStudySheet({ source: 'work', workId: state.activeWorkId, template: 'foldable', sortBy: 'order' });
+        else if (state.view === 'grammar') openStudySheet({ template: 'paradigms', paradigmMode: 'core' });
+        else if (state.view === 'dictionary') openStudySheet({ source: 'dictFilter', template: 'foldable', sortBy: 'alpha' });
+        else openStudySheet({ source: 'vocab', template: 'foldable' });
+      });
+    }
+    const btnNb = $('#openStudySheetFromNotebook');
+    if (btnNb) btnNb.addEventListener('click', () => openStudySheet({ source: 'vocab', template: 'foldable' }));
+    const btnWork = $('#openStudySheetFromWork');
+    if (btnWork) btnWork.addEventListener('click', () => openStudySheet({ source: 'work', workId: state.activeWorkId, template: 'foldable', sortBy: 'order' }));
+    const btnDict = $('#openStudySheetFromDict');
+    if (btnDict) btnDict.addEventListener('click', () => openStudySheet({ source: 'dictFilter', template: 'foldable', sortBy: 'alpha' }));
+    const btnGram = $('#openStudySheetFromGrammar');
+    if (btnGram) btnGram.addEventListener('click', () => openStudySheet({ template: 'paradigms', paradigmMode: 'core' }));
+
+    $('#closeStudySheetBtn').addEventListener('click', closeStudySheet);
+    $('#studySheetModal').addEventListener('click', (e) => {
+      if (e.target.id === 'studySheetModal') closeStudySheet();
+    });
+
+    $('#ssSourceTabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ss-source]');
+      if (!b) return;
+      ssState.source = b.dataset.ssSource;
+      refreshStudySheetPreview();
+    });
+    $('#ssTemplateTabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ss-template]');
+      if (!b) return;
+      ssState.template = b.dataset.ssTemplate;
+      refreshStudySheetPreview();
+    });
+
+    $('#ssWorkSelect').addEventListener('change', (e) => { ssState.workId = e.target.value; refreshStudySheetPreview(); });
+    $('#ssPresetSelect').addEventListener('change', (e) => { ssState.presetId = e.target.value; refreshStudySheetPreview(); });
+    $('#ssCustomText').addEventListener('input', (e) => { ssState.customText = e.target.value; refreshStudySheetPreview(); });
+    $('#ssFoldCols').addEventListener('change', (e) => { ssState.columns = Number(e.target.value); refreshStudySheetPreview(); });
+    $('#ssFoldMask').addEventListener('change', (e) => { ssState.maskMode = e.target.value; refreshStudySheetPreview(); });
+    $('#ssDuplexMirror').addEventListener('change', (e) => { ssState.duplexMirror = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssParadigmMode').addEventListener('change', (e) => { ssState.paradigmMode = e.target.value; refreshStudySheetPreview(); });
+    $('#ssQuizDir').addEventListener('change', (e) => { ssState.quizDirection = e.target.value; refreshStudySheetPreview(); });
+    $('#ssSortBy').addEventListener('change', (e) => { ssState.sortBy = e.target.value; refreshStudySheetPreview(); });
+    $('#ssMaxWords').addEventListener('change', (e) => { ssState.maxWords = Number(e.target.value); refreshStudySheetPreview(); });
+    $('#ssShowMacrons').addEventListener('change', (e) => { ssState.showMacrons = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowParts').addEventListener('change', (e) => { ssState.showParts = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowIrreg').addEventListener('change', (e) => { ssState.showIrreg = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowIpaClass').addEventListener('change', (e) => { ssState.showIpaClass = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowIpaEccl').addEventListener('change', (e) => { ssState.showIpaEccl = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowGreek').addEventListener('change', (e) => { ssState.showGreek = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowDeriv').addEventListener('change', (e) => { ssState.showDeriv = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowNote').addEventListener('change', (e) => { ssState.showNote = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssExcludeFunc').addEventListener('change', (e) => { ssState.excludeFunctionWords = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssCustomTitle').addEventListener('input', (e) => { ssState.customTitle = e.target.value; refreshStudySheetPreview(); });
+
+    $('#ssAddAllToVocabBtn').addEventListener('click', () => {
+      if (!lastBuiltSheet || !lastBuiltSheet.items.length) return;
+      let added = 0;
+      lastBuiltSheet.items.forEach((it) => {
+        if (!state.vocab.has(it.entry.id)) {
+          state.vocab.add(it.entry.id);
+          added++;
+        }
+      });
+      saveSet(LS_VOCAB, state.vocab);
+      updateVocabBadge();
+      if (state.view === 'notebook') renderNotebookView();
+      showToast(added > 0 ? `已将 ${added} 个新词批量收入生词本！` : '这些词条均已在您的生词本中。');
+    });
+
+    function safeExportFilename(ext) {
+      const slug = (ssState.source === 'work' ? ssState.workId : (ssState.source === 'preset' ? ssState.presetId : ssState.source))
+        .replace(/[^a-z0-9_-]/gi, '-');
+      return `latina-classica-${ssState.template}-${slug}.${ext}`;
+    }
+
+    $('#ssBtnPrint').addEventListener('click', () => {
+      if (!lastBuiltSheet) refreshStudySheetPreview();
+      StudySheet.openPrintDialog(lastBuiltSheet.standaloneHtml);
+    });
+    $('#ssBtnHtml').addEventListener('click', () => {
+      if (!lastBuiltSheet) refreshStudySheetPreview();
+      downloadTextFile(safeExportFilename('html'), lastBuiltSheet.standaloneHtml, 'text/html;charset=utf-8');
+      showToast('已导出离线 HTML 记忆表，双击即可离线浏览或打印成 PDF！');
+    });
+    $('#ssBtnCsv').addEventListener('click', () => {
+      if (!lastBuiltSheet || !lastBuiltSheet.items.length) {
+        showToast('当前模板无词汇列表可导出 CSV（若在“核心语法总表”，请改用打印/PDF 或离线 HTML）。');
+        return;
+      }
+      const csv = StudySheet.buildCsvExport(lastBuiltSheet.items, ssState, getStudySheetDeps());
+      downloadTextFile(safeExportFilename('csv'), csv, 'text/csv;charset=utf-8');
+      showToast(`已导出 ${lastBuiltSheet.items.length} 条记录的 Excel CSV 表格！`);
+    });
+    $('#ssBtnMd').addEventListener('click', () => {
+      if (!lastBuiltSheet || !lastBuiltSheet.items.length) {
+        showToast('当前模板无词汇列表可导出 Markdown（若在“核心语法总表”，请改用打印/PDF 或离线 HTML）。');
+        return;
+      }
+      const md = StudySheet.buildMarkdownExport(lastBuiltSheet.items, lastBuiltSheet.meta, ssState, getStudySheetDeps());
+      downloadTextFile(safeExportFilename('md'), md, 'text/markdown;charset=utf-8');
+      showToast(`已导出 ${lastBuiltSheet.items.length} 词的 Markdown 记忆表！`);
+    });
+    $('#ssBtnAnki').addEventListener('click', () => {
+      if (!lastBuiltSheet || !lastBuiltSheet.items.length) {
+        showToast('当前模板无词汇列表可导出 Anki 卡片。');
+        return;
+      }
+      const tsv = StudySheet.buildAnkiTsvExport(lastBuiltSheet.items, ssState, getStudySheetDeps());
+      downloadTextFile(safeExportFilename('tsv'), tsv, 'text/tab-separated-values;charset=utf-8');
+      showToast(`已导出 ${lastBuiltSheet.items.length} 张 Anki 卡片包 (.tsv)！`);
+    });
+
     document.addEventListener('keydown', (e) => {
+      const ssOpen = !$('#studySheetModal').hidden;
+      if (e.key === 'Escape' && ssOpen) {
+        closeStudySheet();
+        return;
+      }
       const modalOpen = !$('#quickSearchModal').hidden;
       if (e.key === 'Escape' && modalOpen) {
         closeQuickModal();
@@ -2650,7 +2913,7 @@
         openQuickModal();
         return;
       }
-      if (e.key === '/' && !modalOpen && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+      if (e.key === '/' && !modalOpen && !ssOpen && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
         e.preventDefault();
         openQuickModal();
       }

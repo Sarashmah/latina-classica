@@ -66,6 +66,10 @@
           <span>快查词典 / 语法</span>
           <kbd>/</kbd>
         </button>
+        <button class="quick-search-trigger ss-header-trigger" id="openStudySheetHeader" title="打开 LatinLexicon 式记忆表与双面闪卡导出工坊">
+          <span aria-hidden="true">📋</span>
+          <span>记忆表导出</span>
+        </button>
         <button class="theme-toggle-btn" id="themeToggleBtn" aria-label="切换日间/夜间护眼主题" title="切换日间/夜间护眼主题">
           <span id="themeToggleIcon" aria-hidden="true">🌙</span>
         </button>
@@ -235,6 +239,7 @@
                   <span>长元音</span>
                 </label>
                 <button class="btn btn-outline btn-sm" id="markLessonDoneBtn">标记本节已掌握</button>
+                <button class="btn btn-outline btn-sm" id="openStudySheetFromGrammar" title="一键生成可打印的古典拉丁语变格变位总表">📋 语法记忆表</button>
               </div>
             </div>
             <article class="lesson-article" id="lessonArticle"></article>
@@ -290,7 +295,10 @@
               <h2>古典拉丁语词典 <span class="latin-tag">Lexicon Classicum</span></h2>
               <p>支持拉丁原形、屈折变体（自动词形还原）、忽略长音检索、误输 <code>j</code> 自动映射古典 <code>i</code> 以及中文反向查词。</p>
             </div>
-            <div class="dict-stats" id="dictStatsPill"></div>
+            <div class="dict-title-actions">
+              <div class="dict-stats" id="dictStatsPill"></div>
+              <button class="btn btn-outline btn-sm" id="openStudySheetFromDict" title="将当前筛选/搜索结果一键导出为可打印记忆表或双面闪卡">📋 导出当前词表</button>
+            </div>
           </div>
 
           <div class="dict-search-bar">
@@ -391,6 +399,7 @@
                 <input type="checkbox" id="readerToggleBlurZh" />
                 <span>译文自测遮罩</span>
               </label>
+              <button class="btn btn-outline btn-sm" id="openStudySheetFromWork" title="自动提取当前原著全部词汇生成 LatinLexicon 式记忆表/卡片">📋 本篇词汇记忆表</button>
             </div>
           </div>
 
@@ -430,9 +439,10 @@
             <p>收藏你在词典与原著精读中标记的拉丁词汇，支持翻卡背诵测试与进度本地保存。</p>
           </div>
           <div class="notebook-actions">
-            <button class="btn btn-primary" id="startFlashcardsBtn">开始闪卡复习</button>
+            <button class="btn btn-primary" id="openStudySheetFromNotebook" title="像 LatinLexicon 一样导出对折记忆表、双面裁剪卡片、PDF/CSV/Markdown">📋 导出记忆表 / 打印卡片</button>
+            <button class="btn btn-outline" id="startFlashcardsBtn">在线闪卡复习</button>
             <button class="btn btn-outline" id="seedStarterVocabBtn">载入核心高频词 (12词)</button>
-            <button class="btn btn-outline btn-sm" id="exportAnkiBtn" title="导出制表符分隔文本，可直接导入 Anki 牌组">导出 Anki (.tsv)</button>
+            <button class="btn btn-outline btn-sm" id="exportAnkiBtn" title="导出制表符分隔文本，可直接导入 Anki 牌组">Anki (.tsv)</button>
             <button class="btn btn-outline btn-sm" id="exportJsonBtn" title="备份生词本与语法学习进度">备份 (.json)</button>
             <button class="btn btn-outline btn-sm" id="importJsonBtn" title="从 JSON 备份恢复生词本与进度">导入</button>
             <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
@@ -460,6 +470,180 @@
         <span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span>
         <span><kbd>Enter</kbd> 直接打开</span>
         <span><kbd>ESC</kbd> 关闭</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Study Sheet & Flashcard Export Studio (Tabula Memoriae — LatinLexicon Style) -->
+  <div class="modal-backdrop ss-modal-backdrop" id="studySheetModal" hidden>
+    <div class="ss-studio-dialog" role="dialog" aria-modal="true" aria-labelledby="ssModalTitle">
+      <div class="ss-studio-header">
+        <div>
+          <h2 id="ssModalTitle">记忆表与卡片导出工坊 <span class="latin-tag">Tabula Memoriae</span></h2>
+          <p class="ss-studio-sub">参考 LatinLexicon 记忆工具设计：支持原著/生词本/自由文本提词，一键生成对折记忆表、双面镜像裁剪卡片、语法范式手册与默写测试卷。</p>
+        </div>
+        <button type="button" class="ss-close-btn" id="closeStudySheetBtn" aria-label="关闭记忆表导出工坊">✕</button>
+      </div>
+
+      <div class="ss-studio-body">
+        <!-- Left Config Panel -->
+        <aside class="ss-config-col">
+          <div class="ss-cfg-group">
+            <label class="ss-cfg-label">1. 词源选择（从何处生成记忆表）</label>
+            <div class="ss-source-pills" id="ssSourceTabs">
+              <button type="button" class="filter-chip active" data-ss-source="vocab">我的生词本</button>
+              <button type="button" class="filter-chip" data-ss-source="work">原著文献词汇</button>
+              <button type="button" class="filter-chip" data-ss-source="preset">不规则/专题集</button>
+              <button type="button" class="filter-chip" data-ss-source="dictFilter">词典当前筛选</button>
+              <button type="button" class="filter-chip" data-ss-source="customText">粘贴拉丁文提词</button>
+            </div>
+
+            <div class="ss-sub-source" id="ssWorkWrap" hidden>
+              <select id="ssWorkSelect" class="lab-select" style="width:100%;min-width:0;"></select>
+            </div>
+
+            <div class="ss-sub-source" id="ssPresetWrap" hidden>
+              <select id="ssPresetSelect" class="lab-select" style="width:100%;min-width:0;">
+                <option value="irreg-verbs">⚠ 核心不规则与缺陷动词（sum/ferō/volō/dō/edō 等）</option>
+                <option value="irreg-nouns">⚠ 不规则与特殊名词（fīlia/vīs/domus/deus/bōs 等）</option>
+                <option value="irreg-adjs">⚠ 不规则形容词、ŪNUS NAUTA 与特殊比较级</option>
+                <option value="deponents">◆ 异态与半异态动词大全</option>
+                <option value="core-50">★ 22 部原著高频核心 50 实词</option>
+                <option value="greek-etym">Ετυμ. 古希腊语词源词汇大全</option>
+              </select>
+            </div>
+
+            <div class="ss-sub-source" id="ssCustomTextWrap" hidden>
+              <textarea id="ssCustomText" class="ss-textarea" rows="3" placeholder="粘贴任意拉丁语段落或句子（自动还原词形并去重），例如：Arma virumque canō, Troiae quī prīmus ab ōrīs…"></textarea>
+              <div class="ss-unknown-hint" id="ssUnknownHint" hidden></div>
+            </div>
+
+            <div class="ss-source-status" id="ssSourceStatus"></div>
+          </div>
+
+          <div class="ss-cfg-group">
+            <label class="ss-cfg-label">2. 记忆表版式模板</label>
+            <div class="ss-template-grid" id="ssTemplateTabs">
+              <button type="button" class="ss-tpl-card active" data-ss-template="foldable">
+                <strong>📖 双栏对折记忆表</strong>
+                <span>经典折页对照 / 可遮挡背诵</span>
+              </button>
+              <button type="button" class="ss-tpl-card" data-ss-template="flashcards">
+                <strong>🃏 双面裁剪记忆卡</strong>
+                <span>A4 2×4 · 背面自动镜像对齐</span>
+              </button>
+              <button type="button" class="ss-tpl-card" data-ss-template="paradigms">
+                <strong>📐 变格变位速查表</strong>
+                <span>核心总表 / 逐词完整范式</span>
+              </button>
+              <button type="button" class="ss-tpl-card" data-ss-template="quiz">
+                <strong>✍️ 空白默写自测卷</strong>
+                <span>手写测验 + 末尾标准答案页</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Template-Specific Options -->
+          <div class="ss-cfg-group" id="ssTplSpecificWrap">
+            <label class="ss-cfg-label">3. 版式专属设置</label>
+            <div id="ssOptFoldable">
+              <div class="ss-inline-row">
+                <span>列数：</span>
+                <select id="ssFoldCols" class="ss-mini-select">
+                  <option value="1">单栏宽表（带中线对折虚线）</option>
+                  <option value="2">双栏紧凑（省纸，每页约 36 词）</option>
+                </select>
+              </div>
+              <div class="ss-inline-row">
+                <span>遮挡自测：</span>
+                <select id="ssFoldMask" class="ss-mini-select">
+                  <option value="none">完整对照（拉丁 + 中文）</option>
+                  <option value="hideZh">隐去中文释义（看拉丁背中文）</option>
+                  <option value="hideLatin">隐去拉丁词形（看中文写拉丁）</option>
+                </select>
+              </div>
+            </div>
+            <div id="ssOptFlashcards" hidden>
+              <label class="ss-check"><input type="checkbox" id="ssDuplexMirror" checked /> <span>自动左右镜像背面（匹配长边双面打印！）</span></label>
+            </div>
+            <div id="ssOptParadigms" hidden>
+              <div class="ss-inline-row">
+                <span>范式内容：</span>
+                <select id="ssParadigmMode" class="ss-mini-select">
+                  <option value="core">古典拉丁核心语法总表（五大变格 + 四大变位 + 不规则总表）</option>
+                  <option value="selected">为上方所选词汇逐一生成完整变格/变位卡片（最多 36 词）</option>
+                </select>
+              </div>
+            </div>
+            <div id="ssOptQuiz" hidden>
+              <div class="ss-inline-row">
+                <span>默写题型：</span>
+                <select id="ssQuizDir" class="ss-mini-select">
+                  <option value="latToZh">看拉丁原形 → 默写主式与中文</option>
+                  <option value="zhToLat">看中文释义 → 默写古典拉丁词形</option>
+                  <option value="markMacrons">古典长元音标音卷（无长音 → 标 āēīōū）</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="ss-cfg-group">
+            <label class="ss-cfg-label">4. 字段与排序选项</label>
+            <div class="ss-inline-row">
+              <span>排序：</span>
+              <select id="ssSortBy" class="ss-mini-select">
+                <option value="order">按原文 / 收藏顺序</option>
+                <option value="alpha">按古典字母序 (A–Z)</option>
+                <option value="pos">按词性分组（名→动→形）</option>
+                <option value="freq">按出现频次降序</option>
+                <option value="random">随机打乱（测验推荐）</option>
+              </select>
+            </div>
+            <div class="ss-inline-row">
+              <span>词数上限：</span>
+              <select id="ssMaxWords" class="ss-mini-select">
+                <option value="0">不限制（导出全部）</option>
+                <option value="24">前 24 词（3 张双面卡片）</option>
+                <option value="40">前 40 词（约 1–2 页）</option>
+                <option value="80">前 80 词</option>
+              </select>
+            </div>
+            <div class="ss-check-grid">
+              <label class="ss-check"><input type="checkbox" id="ssShowMacrons" checked /> <span>古典长元音</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowParts" checked /> <span>完整主式</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowIrreg" checked /> <span>不规则警示</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowIpaClass" checked /> <span>古典 IPA</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowIpaEccl" /> <span>教会 IPA</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowGreek" /> <span>希腊词源</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowDeriv" /> <span>英语衍生</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowNote" /> <span>语法注记</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssExcludeFunc" /> <span>略去 et/in 等高频虚词</span></label>
+            </div>
+            <div class="ss-inline-row" style="margin-top:0.45rem;">
+              <input type="text" id="ssCustomTitle" class="ss-title-input" placeholder="自定义记忆表标题（留空自动生成）" />
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Live A4 Preview -->
+        <div class="ss-preview-col">
+          <div class="ss-preview-bar">
+            <span id="ssPreviewMeta">实时 A4 排版预览</span>
+            <button type="button" class="btn btn-outline btn-sm" id="ssAddAllToVocabBtn" title="将当前提取出的词条一键批量加入个人生词本">＋ 全部收入生词本</button>
+          </div>
+          <iframe id="ssPreviewFrame" class="ss-preview-frame" title="记忆表实时打印预览"></iframe>
+        </div>
+      </div>
+
+      <div class="ss-studio-footer">
+        <div class="ss-export-hint">支持离线保存或直接打印成 PDF（A4 矢量高清排版）</div>
+        <div class="ss-export-btns">
+          <button type="button" class="btn btn-primary" id="ssBtnPrint">🖨 打印 / 另存为 PDF</button>
+          <button type="button" class="btn btn-outline btn-sm" id="ssBtnHtml">📄 离线 HTML</button>
+          <button type="button" class="btn btn-outline btn-sm" id="ssBtnCsv">📊 Excel (.csv)</button>
+          <button type="button" class="btn btn-outline btn-sm" id="ssBtnMd">📝 Markdown (.md)</button>
+          <button type="button" class="btn btn-outline btn-sm" id="ssBtnAnki">🃏 Anki (.tsv)</button>
+        </div>
       </div>
     </div>
   </div>
@@ -497,6 +681,7 @@
   <script src="data/ext-caesar.js"></script>
   <script src="data/ext-ovid-livy.js"></script>
   <script src="data/classics.js"></script>
+  <script src="js/studysheet.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
