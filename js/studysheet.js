@@ -266,7 +266,7 @@
 
       const rightContent = mask === 'hideZh'
         ? `<div class="ss-blank-line"></div>`
-        : `<div class="ss-zh">${esc(e.zh)}</div>${metaExtrasHtml(e, opts, irregMap)}`;
+        : `<div class="ss-zh">${esc(e.zh)}</div>${(opts.showEn !== false && e.en) ? `<div class="ss-en"><span class="ss-en-tag">EN</span> ${esc(e.en)}</div>` : ''}${metaExtrasHtml(e, opts, irregMap)}`;
 
       return `
         <div class="ss-fold-row">
@@ -348,6 +348,7 @@
             <div class="ss-fc-back-body">
               ${opts.showParts ? `<div class="ss-parts">${esc(latParts)}</div>` : ''}
               <div class="ss-zh">${esc(e.zh)}</div>
+              ${(opts.showEn !== false && e.en) ? `<div class="ss-en"><span class="ss-en-tag">EN</span> ${esc(e.en)}</div>` : ''}
               ${metaExtrasHtml(e, opts, irregMap)}
             </div>
             <div class="ss-fc-foot">TERGUM · #${slot.num}</div>
@@ -591,7 +592,7 @@
         <div class="ss-para-card">
           <div class="ss-para-head">
             <span><strong>${idx + 1}. ${esc(m(e.lemma))}</strong> <span class="ss-pos">${esc(e.pos)}</span> ${badgeHtml(e, irregMap, opts.showIrreg)}</span>
-            <span class="ss-para-zh">${esc(e.zh)}</span>
+            <span class="ss-para-zh">${esc(e.zh)}${(opts.showEn !== false && e.en) ? `<br/><span class="ss-en-inline">${esc(e.en)}</span>` : ''}</span>
           </div>
           <div class="ss-parts">${esc(m(e.parts))}</div>
           ${tableHtml || '<div class="ss-para-foot">（无变格/变位表）</div>'}
@@ -629,7 +630,7 @@
         return `
           <tr>
             <td class="ss-lbl">${idx + 1}</td>
-            <td>${esc(e.zh)} <span class="ss-pos">${esc(e.pos)}</span> ${badgeHtml(e, irregMap, opts.showIrreg)}</td>
+            <td>${esc(e.zh)} <span class="ss-pos">${esc(e.pos)}</span> ${badgeHtml(e, irregMap, opts.showIrreg)}${(opts.showEn !== false && e.en) ? `<div class="ss-en"><span class="ss-en-tag">EN</span> ${esc(e.en)}</div>` : ''}</td>
             <td class="ss-write-cell"></td>
           </tr>
         `;
@@ -659,7 +660,7 @@
           <span class="ss-idx">${idx + 1}.</span>
           <strong class="ss-lat-inline">${esc(e.lemma)}</strong>
           <span class="ss-key-parts">(${esc(e.parts)})</span>
-          — ${esc(e.zh)}
+          — ${esc(e.zh)}${(opts.showEn !== false && e.en) ? ` <span class="ss-en-inline">/ ${esc(e.en)}</span>` : ''}
         </div>
       `;
     }).join('');
@@ -746,6 +747,9 @@
     .ss-ipa-line { font-family: Consolas, monospace; font-size: 0.78em; color: #385742; margin-top: 1px; }
     .ss-ipa-ec { color: #5b3463; }
     .ss-zh { font-family: 'Noto Serif SC', serif; color: #1f1a16; font-size: 0.96em; }
+    .ss-en { font-family: 'EB Garamond', Georgia, serif; color: #2b4b68; font-size: 0.94em; margin-top: 2px; line-height: 1.38; }
+    .ss-en-inline { font-family: 'EB Garamond', Georgia, serif; color: #2b4b68; font-style: italic; }
+    .ss-en-tag { display: inline-block; font-family: 'Noto Sans SC', sans-serif; font-size: 0.68em; font-weight: 700; padding: 0 3.5px; border-radius: 3px; background: #e6f0f8; color: #1d4e75; border: 1px solid #bfd6e8; vertical-align: 1px; margin-right: 2px; }
     .ss-extra { font-size: 0.8em; margin-top: 2px; color: #584e43; }
     .ss-extra-irreg { color: #8f1d10; }
     .ss-extra-greek { color: #1d4e75; }
@@ -881,7 +885,7 @@
 
   function buildCsvExport(items, opts, deps) {
     const { Morph, irregMap } = deps;
-    const headers = ['序号', '拉丁词条', '完整主式', '词性', '不规则/特殊标记', '古典IPA', '教会IPA', '中文释义', '希腊词源', '英语衍生词', '语法注记'];
+    const headers = ['序号', '拉丁词条', '完整主式', '词性', '不规则/特殊标记', '古典IPA', '教会IPA', '中文释义', '英文释义', '希腊词源', '英语衍生词', '语法注记'];
     const rows = [headers.map(csvCell).join(',')];
     items.forEach((it, idx) => {
       const e = it.entry;
@@ -897,6 +901,7 @@
         Morph.wordToClassicalIPA(e.lemma),
         Morph.wordToEcclesiasticalIPA(e.lemma),
         e.zh,
+        e.en || '',
         grk,
         deriv,
         e.note || ''
@@ -913,8 +918,8 @@
       '',
       `> ${meta.subtitle} · 由 **LATĪNA CLASSICA** 生成`,
       '',
-      '| # | 拉丁词条 | 主式 (Principal Parts) | 词性 | 古典 IPA | 中文释义 | 备注 / 词源 |',
-      '|---:|---|---|---|---|---|---|'
+      '| # | 拉丁词条 | 主式 (Principal Parts) | 词性 | 古典 IPA | 中文释义 | 英文释义 (EN) | 备注 / 词源 |',
+      '|---:|---|---|---|---|---|---|---|'
     ];
     items.forEach((it, idx) => {
       const e = it.entry;
@@ -924,7 +929,7 @@
       if (opts.showGreek && e.greek) extras.push(`希 ${e.greek.form}`);
       if (opts.showDeriv && e.derivatives && e.derivatives.en) extras.push(`衍 ${e.derivatives.en.slice(0, 4).join(', ')}`);
       if (opts.showNote && e.note) extras.push(e.note);
-      lines.push(`| ${idx + 1} | **${mdEsc(fmtLat(e.lemma, opts.showMacrons, Morph))}** | ${mdEsc(fmtLat(e.parts, opts.showMacrons, Morph))} | ${mdEsc(e.pos)} | \`${mdEsc(Morph.wordToClassicalIPA(e.lemma))}\` | ${mdEsc(e.zh)} | ${mdEsc(extras.join('；'))} |`);
+      lines.push(`| ${idx + 1} | **${mdEsc(fmtLat(e.lemma, opts.showMacrons, Morph))}** | ${mdEsc(fmtLat(e.parts, opts.showMacrons, Morph))} | ${mdEsc(e.pos)} | \`${mdEsc(Morph.wordToClassicalIPA(e.lemma))}\` | ${mdEsc(e.zh)} | ${mdEsc(e.en || '')} | ${mdEsc(extras.join('；'))} |`);
     });
     return lines.join('\n');
   }
@@ -941,6 +946,7 @@
         `古典 ${esc(Morph.wordToClassicalIPA(e.lemma))} · 教会 ${esc(Morph.wordToEcclesiasticalIPA(e.lemma))}`,
         esc(e.zh)
       ];
+      if (opts.showEn !== false && e.en) backParts.push(`<i>EN: ${esc(e.en)}</i>`);
       if (ir) backParts.push(`⚠ ${esc(ir.badge)}：${esc(ir.summary)}`);
       if (opts.showGreek && e.greek) backParts.push(`希腊词源：${esc(e.greek.form)} (${esc(e.greek.roman)}) — ${esc(e.greek.gloss)}`);
       if (opts.showDeriv && e.derivatives && e.derivatives.en) backParts.push(`英语衍生：${esc(e.derivatives.en.slice(0, 6).join(', '))}`);

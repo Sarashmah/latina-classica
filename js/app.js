@@ -562,7 +562,8 @@
               <strong class="lat" style="font-size:1.1rem;">${escHtml(e.lemma)}</strong>
               ${renderIrregBadge(e, true)}
               <span class="pos-pill" style="margin-left:0.4rem;">${escHtml(e.pos)}</span>
-              <div style="font-size:0.82rem;color:#584e43;">${escHtml(e.zh)}</div>
+              <div style="font-size:0.82rem;color:var(--ink-secondary);">${escHtml(e.zh)}</div>
+              ${e.en ? `<div class="gloss-en-inline"><span class="en-pill">EN</span> ${escHtml(e.en)}</div>` : ''}
             </div>
             <span style="font-size:0.78rem;color:#8c231f;">详情 →</span>
           </button>
@@ -968,7 +969,7 @@
               ${analysis.enclitic ? `<p style="margin:0.2rem 0 0.5rem;">附着词识别：<strong>${escHtml(analysis.enclitic.suffix)}</strong>（${escHtml(analysis.enclitic.meaning)}）</p>` : ''}
               ${analysis.matches.map((m) => `
                 <div style="margin:0.35rem 0;">
-                  <strong class="lat" style="font-size:1.1rem;">${escHtml(m.entry.lemma)}</strong> (${escHtml(m.entry.pos)}) — ${escHtml(m.entry.zh)}
+                  <strong class="lat" style="font-size:1.1rem;">${escHtml(m.entry.lemma)}</strong> (${escHtml(m.entry.pos)}) — ${escHtml(m.entry.zh)}${m.entry.en ? ` <span class="gloss-en-sep">/</span> <em class="gloss-en-text">${escHtml(m.entry.en)}</em>` : ''}
                   <br/><span style="font-size:0.82rem;color:#385742;">形态：${escHtml(m.tags.join('；'))}</span>
                 </div>
               `).join('')}
@@ -1058,7 +1059,8 @@
         ${renderIrregBadge(active, false)}
         <span class="lat" style="color:#8c231f;margin-left:0.6rem;">${escHtml(active.parts)}</span>
         <div style="font-family:monospace;font-size:0.82rem;color:#385742;margin-top:0.2rem;">古典 IPA：${escHtml(Morph.wordToClassicalIPA(active.lemma))}</div>
-        <div style="font-size:0.9rem;color:#584e43;margin-top:0.25rem;">${escHtml(active.zh)} ${active.note ? `（${escHtml(active.note)}）` : ''}</div>
+        <div style="font-size:0.9rem;color:var(--ink-secondary);margin-top:0.25rem;">${escHtml(active.zh)} ${active.note ? `（${escHtml(active.note)}）` : ''}</div>
+        ${active.en ? `<div class="gloss-en-inline" style="margin-top:0.2rem;"><span class="en-pill">EN</span> ${escHtml(active.en)}</div>` : ''}
       </div>
     `;
 
@@ -1270,6 +1272,7 @@
             </div>
             <div class="lat" style="color:var(--ink-secondary);margin-top:0.2rem;">${escHtml(q.entry.parts)}</div>
             <div style="font-size:0.88rem;color:var(--ink-secondary);margin-top:0.2rem;">释义：${escHtml(q.entry.zh)}</div>
+            ${q.entry.en ? `<div class="gloss-en-inline" style="margin-top:0.15rem;"><span class="en-pill">EN</span> ${escHtml(q.entry.en)}</div>` : ''}
             <div class="drill-target-pill">请写出：${escHtml(q.targetLabel)}</div>
           </div>
 
@@ -1416,17 +1419,22 @@
     }
 
     const qLower = qRaw.toLowerCase();
+    const escRe = qLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const enWordRe = qLower.length >= 2 && /^[a-z\s'-]+$/i.test(qLower) ? new RegExp(`\\b${escRe}\\b`, 'i') : null;
     const scored = [];
     for (const e of pool) {
       const lemNorm = Morph.normalizeQuery(e.lemma);
       const partsNorm = Morph.normalizeQuery(e.parts);
+      const enLower = e.en ? e.en.toLowerCase() : '';
       let score = 0;
 
       const irInfo = irregMap.get(e.id);
       if (lemNorm === qNorm) score = 100;
       else if (morphEntryIds.has(e.id)) score = 92;
       else if (lemNorm.startsWith(qNorm)) score = 80;
+      else if (enWordRe && enWordRe.test(enLower)) score = 74;
       else if (e.zh.includes(qRaw) || (e.note && e.note.includes(qRaw))) score = 70;
+      else if (enLower && enLower.includes(qLower)) score = 69;
       else if (irInfo && (irInfo.badge.includes(qRaw) || irInfo.summary.includes(qRaw))) score = 69;
       else if (partsNorm.includes(qNorm)) score = 60;
       else if (e.greek && (
@@ -1589,6 +1597,7 @@
           </div>
           <div class="dict-parts">${escHtml(e.parts)}</div>
           <div class="dict-zh-brief">${escHtml(e.zh)}</div>
+          ${e.en ? `<div class="dict-en-brief"><span class="en-pill">EN</span> ${escHtml(e.en)}</div>` : ''}
         </div>
       `;
       }).join('') + (remaining > 0 ? `
@@ -1696,8 +1705,9 @@
       </div>
 
       <div class="detail-section">
-        <h4>中文释义</h4>
+        <h4>中英释义 (Dēfīnītiō · 中文 / English)</h4>
         <p class="detail-zh-main">${escHtml(entry.zh)}</p>
+        ${entry.en ? `<p class="detail-en-main"><span class="en-pill">EN</span> <span>${escHtml(entry.en)}</span></p>` : ''}
       </div>
 
       ${entry.greek ? `
@@ -1916,6 +1926,7 @@
               ${m.tags.slice(0, 4).map((t) => `<span class="inspector-analysis-pill">${escHtml(t)}</span>`).join('')}
             </div>
             <p class="inspector-entry-zh">${escHtml(e.zh)}</p>
+            ${e.en ? `<p class="inspector-entry-en"><span class="en-pill">EN</span> ${escHtml(e.en)}</p>` : ''}
             ${e.greek ? `<div style="font-size:0.78rem;color:#1d4e75;background:#f1f7fb;padding:0.35rem 0.55rem;border-radius:5px;margin-bottom:0.45rem;"><strong>希腊词源（${escHtml(e.greek.type)}）：</strong>${escHtml(e.greek.form)} <em>${escHtml(e.greek.roman)}</em> — ${escHtml(e.greek.gloss)}</div>` : ''}
             ${e.derivatives && e.derivatives.en ? `<div style="font-size:0.77rem;color:#2e4f38;background:#f3f8f4;padding:0.32rem 0.55rem;border-radius:5px;margin-bottom:0.5rem;"><strong>英语衍生：</strong>${escHtml(e.derivatives.en.slice(0, 6).join(', '))}</div>` : ''}
             ${e.note ? `<p style="font-size:0.78rem;color:#584e43;margin:0 0 0.6rem;">注：${escHtml(e.note)}</p>` : ''}
@@ -1968,7 +1979,8 @@
         </div>
         <div class="dict-parts">${escHtml(e.parts)}</div>
         <div style="font-family:monospace;font-size:0.78rem;color:#385742;">${escHtml(Morph.wordToClassicalIPA(e.lemma))}</div>
-        <p style="margin:0.35rem 0 0.7rem;font-size:0.88rem;color:#1f1a16;">${escHtml(e.zh)}</p>
+        <p style="margin:0.35rem 0 0.2rem;font-size:0.88rem;color:var(--ink-primary);">${escHtml(e.zh)}</p>
+        ${e.en ? `<p class="vocab-en"><span class="en-pill">EN</span> ${escHtml(e.en)}</p>` : ''}
         <div style="margin-top:auto;display:flex;gap:0.45rem;">
           <button class="btn btn-outline btn-sm" data-open-dict-entry="${escHtml(e.id)}">词典详情</button>
           <button class="btn btn-ghost btn-sm" data-remove-vocab="${escHtml(e.id)}">移除</button>
@@ -1997,8 +2009,9 @@
         ${state.flashcardFlipped ? `
           <div class="lat" style="color:#8c231f;font-size:1.05rem;">${escHtml(entry.parts)} · [${escHtml(entry.pos)}]</div>
           <div style="font-family:'Noto Serif SC',serif;font-size:1.1rem;margin-top:0.3rem;">${escHtml(entry.zh)}</div>
-          ${entry.note ? `<div style="font-size:0.82rem;color:#584e43;">${escHtml(entry.note)}</div>` : ''}
-        ` : `<div style="font-size:0.84rem;color:#7c7062;margin-top:0.5rem;">点击卡片翻转查看主式与中文释义</div>`}
+          ${entry.en ? `<div class="detail-en-main" style="justify-content:center;margin-top:0.2rem;"><span class="en-pill">EN</span> <span>${escHtml(entry.en)}</span></div>` : ''}
+          ${entry.note ? `<div style="font-size:0.82rem;color:var(--ink-secondary);">${escHtml(entry.note)}</div>` : ''}
+        ` : `<div style="font-size:0.84rem;color:var(--ink-muted);margin-top:0.5rem;">点击卡片翻转查看主式与中英释义</div>`}
       </div>
       <div style="display:flex;justify-content:center;gap:0.65rem;margin-top:1rem;">
         <button class="btn btn-outline btn-sm" id="fcPrevBtn">← 上一张</button>
@@ -2073,7 +2086,8 @@
             <strong class="lat" style="font-size:1.08rem;">${escHtml(e.lemma)}</strong>
             ${renderIrregBadge(e, true)}
             <span class="pos-pill" style="margin-left:0.35rem;">${escHtml(e.pos)}</span>
-            <span style="font-size:0.84rem;color:#584e43;margin-left:0.5rem;">${escHtml(e.zh.slice(0, 44))}</span>
+            <span style="font-size:0.84rem;color:var(--ink-secondary);margin-left:0.5rem;">${escHtml(e.zh.slice(0, 38))}</span>
+            ${e.en ? `<div class="gloss-en-inline" style="margin-top:0.15rem;"><span class="en-pill">EN</span> ${escHtml(e.en)}</div>` : ''}
           </div>
           <span style="font-size:0.78rem;color:#8c231f;">词典 →</span>
         </button>
@@ -2492,7 +2506,7 @@
         const escTsv = (s) => String(s || '').replace(/[\t\r\n]+/g, ' ');
         const lines = entries.map((e) => {
           const front = escTsv(e.lemma);
-          const back = escTsv(`${e.parts} [${e.pos}] · 古典 ${Morph.wordToClassicalIPA(e.lemma)} / 教会 ${Morph.wordToEcclesiasticalIPA(e.lemma)} — ${e.zh}${e.note ? '（' + e.note + '）' : ''}`);
+          const back = escTsv(`${e.parts} [${e.pos}] · 古典 ${Morph.wordToClassicalIPA(e.lemma)} / 教会 ${Morph.wordToEcclesiasticalIPA(e.lemma)} — ${e.zh}${e.en ? ' | EN: ' + e.en : ''}${e.note ? '（' + e.note + '）' : ''}`);
           const tags = escTsv(['latina-classica', irregMap.has(e.id) ? 'irregular' : ''].filter(Boolean).join(' '));
           return `${front}\t${back}\t${tags}`;
         });
@@ -2658,6 +2672,7 @@
       maxWords: 0,
       showMacrons: true,
       showParts: true,
+      showEn: true,
       showIrreg: true,
       showIpaClass: true,
       showIpaEccl: false,
@@ -2706,6 +2721,7 @@
       $('#ssMaxWords').value = String(ssState.maxWords);
       $('#ssShowMacrons').checked = ssState.showMacrons;
       $('#ssShowParts').checked = ssState.showParts;
+      $('#ssShowEn').checked = ssState.showEn;
       $('#ssShowIrreg').checked = ssState.showIrreg;
       $('#ssShowIpaClass').checked = ssState.showIpaClass;
       $('#ssShowIpaEccl').checked = ssState.showIpaEccl;
@@ -2830,6 +2846,7 @@
     $('#ssMaxWords').addEventListener('change', (e) => { ssState.maxWords = Number(e.target.value); refreshStudySheetPreview(); });
     $('#ssShowMacrons').addEventListener('change', (e) => { ssState.showMacrons = e.target.checked; refreshStudySheetPreview(); });
     $('#ssShowParts').addEventListener('change', (e) => { ssState.showParts = e.target.checked; refreshStudySheetPreview(); });
+    $('#ssShowEn').addEventListener('change', (e) => { ssState.showEn = e.target.checked; refreshStudySheetPreview(); });
     $('#ssShowIrreg').addEventListener('change', (e) => { ssState.showIrreg = e.target.checked; refreshStudySheetPreview(); });
     $('#ssShowIpaClass').addEventListener('change', (e) => { ssState.showIpaClass = e.target.checked; refreshStudySheetPreview(); });
     $('#ssShowIpaEccl').addEventListener('change', (e) => { ssState.showIpaEccl = e.target.checked; refreshStudySheetPreview(); });

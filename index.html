@@ -102,7 +102,7 @@
           <div class="hero-search-box">
             <div class="hero-search-input-wrap">
               <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="text" id="heroSearchInput" class="hero-search-input" placeholder="输入拉丁语原形、屈折变体（如 vīcī / bellōrum / canō）或中文释义…" autocomplete="off" />
+              <input type="text" id="heroSearchInput" class="hero-search-input" placeholder="输入拉丁原形/变体（vīcī / bellōrum）、中文或英文释义（daughter / courage）…" autocomplete="off" />
               <button class="btn btn-primary" id="heroSearchBtn">查词</button>
             </div>
             <div class="hero-search-hints">
@@ -303,7 +303,7 @@
 
           <div class="dict-search-bar">
             <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input type="text" id="dictSearchInput" placeholder="输入拉丁原形/变体（如 bellōrum）、英语衍生词（如 justice / philosophy）、希腊词根或中文…" autocomplete="off" />
+            <input type="text" id="dictSearchInput" placeholder="输入拉丁原形/变体（bellōrum）、中文或英文释义（daughter / king）、希腊词根或英语衍生词…" autocomplete="off" />
             <button class="clear-btn" id="dictClearBtn" hidden aria-label="清空搜索">✕</button>
           </div>
 
@@ -462,7 +462,7 @@
       <h2 id="quickModalTitle" class="sr-only">全局快查词典与语法</h2>
       <div class="modal-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="text" id="modalSearchInput" placeholder="随时快查拉丁词、屈折形式、中文释义或语法章节…" autocomplete="off" />
+        <input type="text" id="modalSearchInput" placeholder="随时快查拉丁词、屈折形式、中英文释义或语法章节…" autocomplete="off" />
         <kbd>ESC</kbd>
       </div>
       <div class="modal-results" id="modalSearchResults"></div>
@@ -611,6 +611,7 @@
             <div class="ss-check-grid">
               <label class="ss-check"><input type="checkbox" id="ssShowMacrons" checked /> <span>古典长元音</span></label>
               <label class="ss-check"><input type="checkbox" id="ssShowParts" checked /> <span>完整主式</span></label>
+              <label class="ss-check"><input type="checkbox" id="ssShowEn" checked /> <span>英文释义 (EN)</span></label>
               <label class="ss-check"><input type="checkbox" id="ssShowIrreg" checked /> <span>不规则警示</span></label>
               <label class="ss-check"><input type="checkbox" id="ssShowIpaClass" checked /> <span>古典 IPA</span></label>
               <label class="ss-check"><input type="checkbox" id="ssShowIpaEccl" /> <span>教会 IPA</span></label>
@@ -670,6 +671,7 @@
   <script src="data/dictionary-classical-ext.js"></script>
   <script src="data/dictionary-liturgy.js"></script>
   <script src="data/etymology.js"></script>
+  <script src="data/english-glosses.js"></script>
   <script src="data/texts-classical-ext.js"></script>
   <script src="data/texts-bible.js"></script>
   <script src="data/texts-medieval.js"></script>
